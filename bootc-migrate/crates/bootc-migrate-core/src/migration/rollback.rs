@@ -248,7 +248,6 @@ pub fn run_rollback(reboot: bool, dry_run: bool) -> Result<()> {
 
     println!("Checking UEFI NVRAM boot entries...");
 
-    wipe_open_tpm_slots(Path::new("/sysroot/state/deploy"), dry_run);
 
     let output = Command::new("efibootmgr")
         .arg("-v")
@@ -308,6 +307,7 @@ pub fn run_rollback(reboot: bool, dry_run: bool) -> Result<()> {
         }
         println!("Successfully set UEFI BootOrder to: {new_order}");
     }
+    wipe_open_tpm_slots(Path::new("/sysroot/state/deploy"), dry_run);
 
     print_mok_rollback_notes();
 
@@ -504,6 +504,33 @@ mod tests {
         // A missing file or deploy is a no-op, not a panic.
         drop_state_line(&dir.path().join("state/deploy"), "0123abcd", "uuid-9", "9");
         drop_state_line(&dir.path().join("state/deploy"), "nosuch", "uuid-2", "3");
+    }
+
+    /// The wipe must not disturb staged state when it cannot act: dry run is
+    /// a pure no-op, and a missing device leaves the slot in place so a later
+    /// rollback still knows about it.
+    #[test]
+    fn wipe_open_tpm_slots_preserves_state_when_it_cannot_wipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let deploy_root = dir.path().join("state/deploy");
+        let etc = deploy_root.join("0123abcd/etc/bootc-migrate");
+        std::fs::create_dir_all(&etc).unwrap();
+        let state = etc.join("tpm-bridge");
+        std::fs::write(&state, "uuid-1 2\n").unwrap();
+
+        // Dry run: no device access, state untouched.
+        wipe_open_tpm_slots(&deploy_root, true);
+        assert_eq!(
+            std::fs::read_to_string(&state).unwrap(),
+            "uuid-1 2\n"
+        );
+
+        // Real run against a missing device: cryptsetup fails, slot stays.
+        wipe_open_tpm_slots(&deploy_root, false);
+        assert_eq!(
+            std::fs::read_to_string(&state).unwrap(),
+            "uuid-1 2\n"
+        );
     }
 
     #[test]
