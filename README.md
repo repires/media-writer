@@ -33,6 +33,10 @@ All releases, with checksums and signatures, are on the
 the browser builder at [iso.tunaos.org](https://iso.tunaos.org) if you want
 install media without installing the app first.
 
+Watch a Windows migration in action: the
+[time-lapse walkthrough](https://tuna-os.github.io/escape-hatch/e2e/latest/)
+shows Windows 11 → installer → native Linux, recorded by the E2E run.
+
 | Directory | What | License |
 |---|---|---|
 | [`windows/`](windows/) | wootc: WinUI app and Go engine; migrates into `root.disk` beside Windows | GPL-2.0 + MIT |
