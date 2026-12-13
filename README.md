@@ -15,6 +15,24 @@ The apps have two modes:
 - **Write a USB installer** — fetch the installer image that CI qualified
   (tunaOS ADR 0018). Then write it to a USB stick and read it back.
 
+## Download
+
+Get the latest release for your system. Every file below always points at
+the newest release.
+
+| System | Download |
+|---|---|
+| Windows (installer) | [TunaOS-Media-Writer-Windows-x64.msi](https://github.com/tuna-os/escape-hatch/releases/latest/download/TunaOS-Media-Writer-Windows-x64.msi) |
+| Windows (Store package) | [EscapeHatch.msix](https://github.com/tuna-os/escape-hatch/releases/latest/download/EscapeHatch.msix) |
+| macOS | [TunaOS-Media-Writer-macOS.dmg](https://github.com/tuna-os/escape-hatch/releases/latest/download/TunaOS-Media-Writer-macOS.dmg) |
+| Linux (x86_64) | [TunaOS-Media-Writer-Linux-x86_64.flatpak](https://github.com/tuna-os/escape-hatch/releases/latest/download/TunaOS-Media-Writer-Linux-x86_64.flatpak) |
+| Linux (aarch64) | [TunaOS-Media-Writer-Linux-aarch64.flatpak](https://github.com/tuna-os/escape-hatch/releases/latest/download/TunaOS-Media-Writer-Linux-aarch64.flatpak) |
+
+All releases, with checksums and signatures, are on the
+[releases page](https://github.com/tuna-os/escape-hatch/releases). Prefer
+the browser builder at [iso.tunaos.org](https://iso.tunaos.org) if you want
+install media without installing the app first.
+
 | Directory | What | License |
 |---|---|---|
 | [`windows/`](windows/) | wootc: WinUI app and Go engine; migrates into `root.disk` beside Windows | GPL-2.0 + MIT |
@@ -36,14 +54,14 @@ tunaOS, import them by module path.
 
 CI takes these on `main`. The [`Screenshots`](.github/workflows/screenshots.yml)
 workflow copies the newest ones to the
-[`screenshots` branch](https://github.com/tuna-os/media-writer/tree/screenshots#readme),
+[`screenshots` branch](https://github.com/tuna-os/escape-hatch/tree/screenshots#readme),
 which shows every screen of every app.
 
 | Linux | macOS |
 |---|---|
-| <img src="https://raw.githubusercontent.com/tuna-os/media-writer/refs/heads/screenshots/linux/7-start.png" width="380" alt="Linux app: the start page"> | <img src="https://raw.githubusercontent.com/tuna-os/media-writer/refs/heads/screenshots/macos/01-welcome.png" width="380" alt="macOS app: the welcome page"> |
+| <img src="https://raw.githubusercontent.com/tuna-os/escape-hatch/refs/heads/screenshots/linux/7-start.png" width="380" alt="Linux app: the start page"> | <img src="https://raw.githubusercontent.com/tuna-os/escape-hatch/refs/heads/screenshots/macos/01-welcome.png" width="380" alt="macOS app: the welcome page"> |
 | **Windows** | **Website** |
-| <img src="https://raw.githubusercontent.com/tuna-os/media-writer/refs/heads/screenshots/windows/startup.png" width="380" alt="Windows app: the start page"> | <img src="https://raw.githubusercontent.com/tuna-os/media-writer/refs/heads/screenshots/website/01-home.png" width="380" alt="iso.tunaos.org: the download page"> |
+| <img src="https://raw.githubusercontent.com/tuna-os/escape-hatch/refs/heads/screenshots/windows/startup.png" width="380" alt="Windows app: the start page"> | <img src="https://raw.githubusercontent.com/tuna-os/escape-hatch/refs/heads/screenshots/website/01-home.png" width="380" alt="iso.tunaos.org: the download page"> |
 
 ## One process on every platform
 
