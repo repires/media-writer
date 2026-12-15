@@ -137,7 +137,8 @@ also packages all brands each night.
 
 Other workflows can also fail a pull request:
 
-- `actions-security.yml` runs on every PR. It verifies
+- `actions-security.yml` runs on a PR that changes a workflow, an action or
+  the lockfile. It verifies
   `.github/workflows/actions.lock` (`gh actions-lock`) and scans the workflows
   with zizmor. If you change a `uses:` line in a workflow, update
   `actions.lock` in the same pull request.
@@ -148,10 +149,11 @@ Other workflows can also fail a pull request:
 - Some control workflows run only when a PR changes the files that they
   check. For example, `windows-native-rpc-capabilities.yml` runs for a change to
   `app/serve.go`, and `windows-offline-image-bundle.yml` runs for a change to
-  `payload/bundle/`. The `on.pull_request.paths` list in each workflow names
-  its inputs. A change to the workflow file also runs it. To see each
-  workflow that a pull request can start, run this from the repository root:
-  `grep -l pull_request .github/workflows/*.yml`.
+  `payload/bundle/`. A change to the workflow file also runs it. Pull
+  requests start these workflows only through `.github/workflows/pr.yml`. The
+  `changes` job in that file has one path filter for each workflow, with the
+  name of the workflow file. To see each workflow that a pull request can
+  start, and its inputs, read those filters.
 
 ## Before opening a PR
 
