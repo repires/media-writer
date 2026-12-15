@@ -1,0 +1,7 @@
+# Lint config for this repo's Python source. media-writer has Python test files
+# in linux/tests/ that are part of the E2E test suite. Pin the floor low so
+# ruff flags syntax that would only work on a newer interpreter.
+target-version = "py39"
+
+[lint]
+select = ["E", "F", "I", "W"]
