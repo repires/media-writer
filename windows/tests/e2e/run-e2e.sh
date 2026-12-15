@@ -172,6 +172,20 @@ if [ "$REPLACE_WINDOWS" = true ]; then
     export WOOTC_E2E_MIGRATION_ADVISORY=1
     export WOOTC_E2E_DISK_SIZE="${WOOTC_E2E_DISK_SIZE:-160G}"
 fi
+# The BitLocker GUI cell: C: is encrypted, so the engine makes a new volume
+# for Linux from free space on C:. For the 30 GB directive disk the engine
+# needs about 76 GiB free on C: (the disk, its working space, headroom, and
+# 20 GiB kept for Windows). Windows 11 on the default 80G disk leaves only
+# 56 to 65 GiB free (runs 49425534811, 49257556657). The disk is sparse, so a
+# larger size costs nothing until it is used. A restored base image keeps
+# its small C:, so this cell needs a full Windows install.
+if [ "$GUI_INSTALL" = true ] && [ "${WOOTC_E2E_BITLOCKER:-off}" = on ]; then
+    if [ -n "${WOOTC_E2E_SNAPSHOT_IN:-}" ]; then
+        echo "[FAIL] --gui-install with WOOTC_E2E_BITLOCKER=on needs a full Windows install, not a restored base image" >&2
+        exit 2
+    fi
+    export WOOTC_E2E_DISK_SIZE="${WOOTC_E2E_DISK_SIZE:-160G}"
+fi
 if [ "${RUN_PHASE3:-false}" = true ]; then
     export WOOTC_E2E_DISK2_SIZE="${WOOTC_E2E_DISK2_SIZE:-64G}"
     # Only phase3 wants a second disk. See compose.yml: dockur keys off the
@@ -3092,8 +3106,8 @@ gui_install_arm() {
             || { capture_vm_diagnostics; exit 1; }
     fi
     gui_wait_interactive_session || { capture_vm_diagnostics; exit 1; }
-    # BitLocker axis: the shell offers only unencrypted volumes, so make one
-    # for Linux first, as setup-wootc.ps1 does on the OEM path (#232).
+    # BitLocker axis: wait for C: to be fully encrypted. The installer then
+    # makes the volume for Linux from free space on C: (#232).
     gui_bitlocker_prepare_storage || { capture_vm_diagnostics; exit 1; }
 
     # What launch-gui.cmd starts. The native shell must run from its protected
@@ -4356,6 +4370,9 @@ if [ "${WOOTC_E2E_BITLOCKER:-off}" = "on" ]; then
     esac
     if [ -n "$BL_ROOT" ] && [ "$BL_ROOT" != "C:" ]; then
         pass "BitLocker FDE: Linux placed on unencrypted volume $BL_ROOT (C: never decrypted)"
+        if [ "$GUI_INSTALL" = true ]; then
+            gui_bitlocker_new_volume_check "$BL_ROOT" || exit 1
+        fi
     else
         fail "BitLocker FDE: root.disk should NOT be on C: (got '${BL_ROOT:-unknown}')"
         exit 1
