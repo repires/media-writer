@@ -49,6 +49,7 @@ public sealed class MediaWriterFlow
     public double? ProgressFraction { get; private set; }
     public HelperOutcome? Outcome { get; private set; }
     public HelperDone? Written { get; private set; }
+    public HelperBootables? SelectedBootable { get; private set; }
     public IReadOnlyList<string> Details => details;
     // The cell the selected image is fetched from ("" = an ISO build).
     public string SourceCell => linkedSource is { } source && source.TargetId == SelectedImage?.TargetId ? source.Cell : "";
@@ -260,6 +261,15 @@ public sealed class MediaWriterFlow
             case HelperLog log when log.Message.Length != 0:
                 if (details.Count == 50) details.RemoveAt(0);
                 details.Add(log.Level == "warn" ? $"Warning: {log.Message}" : log.Message);
+                break;
+            case HelperBootables bootables:
+                SelectedBootable = bootables;
+                break;
+            case HelperBootablesSelected selected:
+                SelectedBootable = selected;
+                break;
+            case HelperBootablesError error:
+                Problem = error.Message;
                 break;
             default: return;
         }

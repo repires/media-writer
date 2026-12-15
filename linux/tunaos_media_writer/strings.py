@@ -34,6 +34,14 @@ LINK_INVALID = _("That link could not be read.")
 LINK_UNKNOWN_TARGET = _("The system in that link is not available.")
 LINK_BUSY = _("Finish or cancel the current job, then open the link again.")
 
+# Bootables links (bluefin-media-writer://build?bootables=OWNER/ID)
+BOOTABLES_LOADING = _("Loading the system…")
+BOOTABLES_NOT_FOUND = _("That system is not available.")
+BOOTABLES_ERROR = _("Could not load that system.")
+BOOTABLES_TITLE = _("{name}")
+BOOTABLES_SUBTITLE = _("From {owner}")
+BOOTABLES_CHOOSE = _("Choose a platform")
+
 # Step 2: destination
 DESTINATION_TITLE = _("Choose a USB Stick")
 CELL_IMAGE = _("Installer image: {image}")
