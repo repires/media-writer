@@ -33,9 +33,8 @@ the newest release.
 | Linux (aarch64) | [TunaOS-Media-Writer-Linux-aarch64.flatpak](https://github.com/tuna-os/escape-hatch/releases/latest/download/TunaOS-Media-Writer-Linux-aarch64.flatpak) |
 
 All releases, with checksums and signatures, are on the
-[releases page](https://github.com/tuna-os/escape-hatch/releases). Prefer
-the browser builder at [iso.tunaos.org](https://iso.tunaos.org) if you want
-install media without installing the app first.
+[releases page](https://github.com/tuna-os/escape-hatch/releases). To make install media with no app, use the browser builder at
+[iso.tunaos.org](https://iso.tunaos.org).
 
 Watch a Windows migration in action: the
 [time-lapse walkthrough](https://tuna-os.github.io/escape-hatch/e2e/latest/)
