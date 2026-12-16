@@ -74,6 +74,8 @@ These rules keep the way back to Windows:
 At shutdown, `wootc-esp-sync-shutdown.service` copies the new boot entry to the Windows ESP.
 It runs after ostree or bootc writes a staged deployment.
 A kernel argument change moves the ostree boot path, so the old entry on the ESP cannot boot.
+The record of the ESP contents is in `/var/lib/wootc/esp-chain.json`, because all deployments share `/var`.
+Each deployment has its own `/etc`, so a record there does not show a change made at shutdown.
 
 The first-boot record names the first boot, also when the image restarts after it.
 The E2E check compares `bootId` with the oldest boot in the journal of the installed system.
