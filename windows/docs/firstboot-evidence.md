@@ -60,6 +60,7 @@ Thus `wootc-boot-hold.service` sets `BootNext` to the current boot entry, early 
 A restart of the image then starts Linux again.
 
 When systemd reports a complete boot, `wootc-boot-hold-release.service` deletes that `BootNext`.
+It also deletes it after ten minutes of a boot that does not stop.
 Then Windows is the next boot again.
 The service does not delete a `BootNext` that another program set.
 

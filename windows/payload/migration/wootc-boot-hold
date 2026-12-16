@@ -18,7 +18,8 @@ restart is the image finishing its own install, not the user leaving.
            firmware default (Windows) decides, so a restart loop always ends
            in Windows.
   release  (after the boot settles) Wait until systemd reports the boot
-           finished (running or degraded, never while stopping), then clear
+           finished (running or degraded, never while stopping) or the boot
+           has stayed up for ten minutes, then clear
            BootNext if it is still ours and record that the first boot
            settled. Nothing is armed on any later boot.
 
@@ -173,14 +174,16 @@ def release(args):
             log('system is %r before the boot settled; keeping the hold' % (current or 'unknown'))
             return 0
         if time.monotonic() >= deadline:
-            log('boot still %r after %ds; keeping the hold' % (current, args.timeout))
-            return 0
+            # A job that never finishes must not keep Windows away for good:
+            # a boot that has stayed up this long is not restarting itself.
+            log('boot still %r after %ds; treating it as settled' % (current, args.timeout))
+            break
         time.sleep(args.poll)
     # A short grace: a unit that restarts the machine right as the boot
     # finishes (a timer, a path unit) still counts as the first boot.
     time.sleep(args.grace)
     current = system_state(systemctl)
-    if current not in ('running', 'degraded'):
+    if current not in ('running', 'degraded', 'starting', 'initializing'):
         log('system is %r after the grace period; keeping the hold' % (current or 'unknown'))
         return 0
     ours = state.get('bootNumber')
@@ -203,7 +206,7 @@ def main(argv=None):
     parser.add_argument('--efivars', default='/sys/firmware/efi/efivars')
     parser.add_argument('--state', default='/var/lib/wootc/boot-hold.json')
     parser.add_argument('--max-holds', type=int, default=MAX_HOLDS)
-    parser.add_argument('--timeout', type=int, default=3600)
+    parser.add_argument('--timeout', type=int, default=600)
     parser.add_argument('--poll', type=float, default=5)
     parser.add_argument('--grace', type=float, default=30)
     args = parser.parse_args(argv)

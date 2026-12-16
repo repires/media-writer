@@ -146,11 +146,13 @@ class ReleaseTests(Fixture):
         self.assertEqual(self.boot_next(), 0x0003)
         self.assertTrue(self.record()['released'])
 
-    def test_a_boot_that_never_settles_keeps_the_hold_until_the_timeout(self):
+    def test_a_boot_that_stays_up_but_never_finishes_still_releases(self):
+        # One job stuck "activating" must not keep Windows away for good.
         self.run_hold('arm')
         self.systemd_says('starting')
         self.run_hold('release', '--timeout', '0')
-        self.assertEqual(self.boot_next(), 0x0004)
+        self.assertIsNone(self.boot_next())
+        self.assertTrue(self.record()['released'])
 
 
 class UnitTests(unittest.TestCase):
@@ -173,11 +175,30 @@ class UnitTests(unittest.TestCase):
     def test_the_deployer_installs_and_enables_both(self):
         deploy = (ROOT / 'payload/deployer/deploy.sh').read_text()
         module = (ROOT / 'payload/deployer/module-setup.sh').read_text()
-        for name in ('wootc-boot-hold', 'wootc-boot-hold.service', 'wootc-boot-hold-release.service'):
+        # The script is Python: staged as data (the deployer has no python3
+        # for dracut to resolve; `inst` failed the whole deployer build).
+        self.assertIn('inst_simple /usr/lib/wootc/migration/wootc-boot-hold || return 1', module)
+        self.assertNotIn('inst /usr/lib/wootc/migration/wootc-boot-hold ', module)
+        for name in ('wootc-boot-hold.service', 'wootc-boot-hold-release.service'):
             self.assertIn('inst /usr/lib/wootc/migration/' + name + ' || return 1', module)
+        for name in ('wootc-boot-hold', 'wootc-boot-hold.service', 'wootc-boot-hold-release.service'):
             self.assertIn('/usr/lib/wootc/migration/' + name + ' \\', deploy)
         self.assertIn('sysinit.target.wants/wootc-boot-hold.service', deploy)
         self.assertIn('multi-user.target.wants/wootc-boot-hold-release.service', deploy)
+
+
+    def test_no_inst_resolves_an_interpreter_the_deployer_lacks(self):
+        # dracut's `inst` installs a script's #! interpreter. The deployer has
+        # no /usr/bin/python3, so one such line failed the whole deployer
+        # build ("Resolving dependencies ... failed", runs 49816776056,
+        # 49816793699, 49816811348). `#!/usr/bin/env python3` resolves `env`.
+        import re
+        module = (ROOT / 'payload/deployer/module-setup.sh').read_text()
+        for name in re.findall(r'^\s*inst /usr/lib/wootc/migration/(\S+)', module, re.M):
+            path = ROOT / 'payload/migration' / name
+            if path.is_file():
+                with self.subTest(name=name):
+                    self.assertNotEqual(path.read_bytes().split(b'\n', 1)[0], b'#!/usr/bin/python3')
 
 
 if __name__ == '__main__':

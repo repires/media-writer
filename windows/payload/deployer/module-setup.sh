@@ -179,12 +179,11 @@ install() {
     inst /usr/lib/wootc/migration/wootc-esp-sync.service
     inst /usr/lib/wootc/migration/wootc-esp-sync.path
     inst /usr/lib/wootc/migration/wootc-esp-sync-shutdown.service || return 1
-    # A python3 script: the deployer initramfs has no python3, so plain `inst`
-    # fails dependency resolution on the shebang (dracut[F]: Resolving
-    # dependencies for executables and libraries failed). inst_simple, like
-    # wootc-esp-control below; it only runs on the installed system.
+    # Python, like wootc-esp-control: staged as data. `inst` would resolve
+    # its interpreter inside the deployer, which has no python3, and fail the
+    # whole dracut dependency pass. deploy.sh installs it 0755 into the target.
     inst_simple /usr/lib/wootc/migration/wootc-boot-hold || return 1
-    chmod 0755 "$initdir/usr/lib/wootc/migration/wootc-boot-hold" || return 1
+    chmod 0644 "$initdir/usr/lib/wootc/migration/wootc-boot-hold" || return 1
     inst /usr/lib/wootc/migration/wootc-boot-hold.service || return 1
     inst /usr/lib/wootc/migration/wootc-boot-hold-release.service || return 1
     inst /usr/lib/wootc/migration/wootc-cfs-boot || return 1
