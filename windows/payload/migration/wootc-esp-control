@@ -12,7 +12,7 @@ sys.path.insert(0, os.environ.get('WOOTC_CHAIN_LIBRARY', '/var/usrlocal/lib/woot
 from wootc_boot_identity import observe_installed_boot
 from wootc_chain_source import freeze_sources, freeze_classic_sources
 from wootc_chain_verify import (FILES, verify_transition, Verifier, checked_database,
-                                efi_variable, DB_GUID, SHIM_GUID)
+                                efi_variable, mok_trust, DB_GUID, SHIM_GUID)
 from wootc_pe import PE, X509
 from wootc_esp_transaction import (Transaction, atomic_json, read_json, relative_path,
                                   find_owned_path, ownership, digest)
@@ -84,9 +84,14 @@ def prepare(args, observation):
             verifier=Verifier(args.verifier)
             firmware_denied=checked_database(efi_variable(Path(args.efivars),'dbx',DB_GUID))
             firmware_denied+=checked_database(efi_variable(Path(args.efivars),'MokListXRT',SHIM_GUID,optional=True))
+            # A kernel boots on the shim's vendor certificate OR on a key the
+            # user enrolled in MokManager; refusing the second kind failed
+            # wootc-esp-sync on every Bazzite boot (#265). Revocations (dbx,
+            # MokListX, the shim's own deny list) still apply below.
+            enrolled=mok_trust(Path(args.efivars))
             for bundle in (current,candidate):
                 allowed,denied=PE((bundle/'shimx64.efi').read_bytes()).vendor_trust()
-                anchors=[value for kind,value in allowed if kind==X509]
+                anchors=[value for kind,value in allowed if kind==X509]+enrolled
                 for kernel in kernels:
                     image=PE(kernel.read_bytes())
                     verifier.authenticate(kernel,anchors)
