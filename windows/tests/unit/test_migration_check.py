@@ -454,6 +454,12 @@ class PrivateSessionBus(unittest.TestCase):
         self.assertTrue(check.broker_command(7).startswith("exec 3<&7 7<&-; "))
         self.assertEqual(check.broker_command(3), check.BROKER_LAUNCH)
 
+    def test_nothing_is_activatable_on_the_private_bus(self):
+        # With service directories, a call to org.freedesktop.systemd1 waits
+        # for a systemd that is not there, and secret-tool times out.
+        self.assertNotIn("servicedir", check.BROKER_CONFIG)
+        self.assertIn("--config-file", check.BROKER_LAUNCH)
+
     @unittest.skipUnless(shutil.which("dbus-broker-launch") and shutil.which("busctl"), "needs dbus-broker")
     def test_dbus_broker_serves_a_bus_only_for_the_command(self):
         with tempfile.TemporaryDirectory() as directory, \
@@ -467,6 +473,12 @@ class PrivateSessionBus(unittest.TestCase):
                 self.assertEqual(names.returncode, 0, names.stderr)
                 # At most the launcher and busctl are on it: not the user's session bus.
                 self.assertLessEqual(sum(1 for n in json.loads(names.stdout) if n["name"].startswith(":")), 2)
+                # A name that only a service file could start fails at once.
+                activate = check.run(["busctl", "--user", "--timeout=5", "call", "org.freedesktop.systemd1",
+                                      "/org/freedesktop/systemd1", "org.freedesktop.DBus.Peer", "Ping"],
+                                     env=bus_env, timeout=30)
+                self.assertNotEqual(activate.returncode, 0)
+                self.assertNotIn("imeout", activate.stderr)
             gone = check.run(["busctl", "--user", "list"], env=bus_env, timeout=30)
             self.assertNotEqual(gone.returncode, 0)
 

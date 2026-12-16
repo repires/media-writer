@@ -362,7 +362,23 @@ true
 # dbus-broker (Bluefin, Aurora) have no dbus-run-session; there
 # dbus-broker-launch serves the bus on a listening socket that it receives the
 # way systemd socket activation hands it over (fd 3, LISTEN_FDS, LISTEN_PID).
-BROKER_LAUNCH = "LISTEN_PID=$$ LISTEN_FDS=1 exec dbus-broker-launch --scope user"
+# The launcher's own session.conf makes every service file activatable through
+# systemd. On this bus there is no systemd: a call to such a name (secret-tool
+# asks org.freedesktop.systemd1) waits for the activation until it times out.
+# This configuration has no service directories, so nothing is activatable
+# and such a call fails at once, as it does under dbus-run-session.
+BROKER_LAUNCH = 'LISTEN_PID=$$ LISTEN_FDS=1 exec dbus-broker-launch --scope user --config-file "$0"'
+BROKER_CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"""
 
 
 def broker_command(fd):
@@ -390,6 +406,9 @@ def private_session_bus(directory, env):
         return
     sockets = tempfile.mkdtemp(prefix="bus-", dir=directory)
     path = os.path.join(sockets, "bus")
+    config = os.path.join(sockets, "session.conf")
+    with open(config, "w", encoding="utf-8") as stream:
+        stream.write(BROKER_CONFIG)
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listener.bind(path)
     listener.listen(64)
@@ -397,7 +416,7 @@ def private_session_bus(directory, env):
     # The launcher connects to the bus it serves (under systemd that is
     # $XDG_RUNTIME_DIR/bus); without an address it stops with ENOMEDIUM.
     env = {**env, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={path}"}
-    broker = subprocess.Popen(["sh", "-c", broker_command(fd)], env=env, pass_fds=(fd,),
+    broker = subprocess.Popen(["sh", "-c", broker_command(fd), config], env=env, pass_fds=(fd,),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     listener.close()
     try:
