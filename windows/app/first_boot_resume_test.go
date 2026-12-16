@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -138,5 +139,41 @@ func TestNativeMaintenanceRunsTheGrantedRestartWhileTheFirstBootIsPending(t *tes
 	}
 	if len(machine.ran) != 1 || machine.ran[0].Action != nativeMaintenanceBootLinux {
 		t.Fatalf("ran %+v, want one boot-linux", machine.ran)
+	}
+}
+
+// Run 49908358794 (bazzite:stable): the startup task wrote the Continue
+// verdict, and the app's strict startup reader refused it for the unknown
+// canContinue key, so the app showed "native recovery observation refused"
+// and never offered Continue. Every verdict the engine writes must be one
+// the native startup read accepts.
+func TestEveryWrittenVerdictPassesTheStrictStartupRead(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "install"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "install", "recovery-verdict.json")
+	states := []LifecycleState{{State: StateArmed}, {State: StateDeploying}, {State: StateFailed, Phase: "fisherman"}, {State: StateDeployed}}
+	for _, started := range []bool{false, true} {
+		for _, ls := range states {
+			want := EvaluateRecovery(ArmedState{}, started, ls, root)
+			if err := marshalJSONToFile(path, want); err != nil {
+				t.Fatal(err)
+			}
+			got, err := readNativeStartupRecovery(root)
+			if err != nil {
+				t.Fatalf("state %q started=%t: the startup read refused the engine's own verdict: %v", ls.State, started, err)
+			}
+			if got.Verdict != want.Verdict || got.CanContinue != want.CanContinue {
+				t.Fatalf("state %q: read %+v, wrote %+v", ls.State, got, want)
+			}
+		}
+	}
+	raw, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), `"canContinue": true`, `"canContinue": "yes"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readNativeStartupRecovery(root); err == nil {
+		t.Fatal("a mistyped canContinue was accepted")
 	}
 }
