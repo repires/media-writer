@@ -5371,6 +5371,16 @@ fi
 # must name it (checked from Windows after the return, #332).
 P2_BOOT_ID=$(qga_call exec /bin/sh -c 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null | tr -d '[:space:]' || true)
 info "Phase-2 kernel boot ID: ${P2_BOOT_ID:-unobserved}"
+# The evidence names the installation's FIRST boot. An image that restarts
+# itself during it (#265) runs a later boot now, so the expected ID is the
+# oldest boot in the installed system's journal; without a restart they agree.
+P2_FIRST_BOOT_ID=$(qga_call exec /bin/sh -c 'journalctl --list-boots -o json --no-pager' 2>/dev/null \
+    | python3 -c 'import json,sys
+b=min(json.load(sys.stdin),key=lambda x:int(x.get("index",0)))["boot_id"].replace("-","").lower()
+print("-".join((b[:8],b[8:12],b[12:16],b[16:20],b[20:]))) if len(b)==32 else None' 2>/dev/null || true)
+if [ -n "$P2_FIRST_BOOT_ID" ] && [ "$P2_FIRST_BOOT_ID" != "$P2_BOOT_ID" ]; then
+    info "Linux restarted during its first boot; the evidence must name the first boot ($P2_FIRST_BOOT_ID)"
+fi
 
 # Capture the actual unit result and both lifecycle files while Linux is still
 # running. The Windows status check after the reboot remains the acceptance
@@ -5615,7 +5625,7 @@ else
             > "$ARTIFACT_DIR/installed-linux-boot.json" 2> "$ARTIFACT_DIR/installed-linux-boot.stderr"; then
         _ev_status=0
         python3 "$SCRIPT_DIR/firstboot-evidence-check.py" "$ARTIFACT_DIR/installed-linux-boot.json" \
-            "$IMAGE_REF" "${P2_BOOT_ID:-}" "${WOOTC_E2E_BITLOCKER:-off}" || _ev_status=$?
+            "$IMAGE_REF" "${P2_FIRST_BOOT_ID:-${P2_BOOT_ID:-}}" "${WOOTC_E2E_BITLOCKER:-off}" || _ev_status=$?
     fi
     case "$_ev_status" in
         0) product_pass firstboot-evidence "installed-linux-boot.json names this Phase-2 boot and the selected image" ;;
