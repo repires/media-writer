@@ -4675,27 +4675,63 @@ fi
 
 # MokManager's post-enroll reboot lands in WINDOWS (the one-shot was consumed
 # booting INTO MokManager; MokManager's own reboot follows the firmware
-# default) — re-arm the same one-shot once so the enrolled kernel actually
-# gets a boot. Called from TWO places in the wait loop because the
+# default). Called from TWO places in the wait loop because the
 # Windows-return line can land in fresh output OR inside the span the
 # sequence hook consumes: in a VM the firmware prints 'starting Boot0003'
 # within the sequence's final sleep, and blanket consumption ate the marker
 # (run 32674246660 — sequence 1 driven, Windows booted 2s later, the re-arm
 # never fired, 9 idle minutes to timeout).
-mok_rearm_phase2() {
+#
+# #270: a real user is now in Windows with nothing armed. The harness no
+# longer re-arms with a raw bcdedit here: it does what that user does. The
+# engine's startup verdict must offer Continue (canContinue), then the GUI
+# lane opens the installed app and presses Continue through UIA, and the
+# script lane runs the documented `wootc.exe recover --continue`. The engine
+# arms the one-shot and restarts Windows; the boot loop below judges Phase 2.
+MOK_CONTINUES=0
+mok_continue_phase2() {
     MOK_REARM_WANTED=false
-    info "Windows returned after the MokManager sequence (one-shot consumed) — re-arming Phase 2"
+    MOK_CONTINUES=$((MOK_CONTINUES + 1))
+    info "Windows returned after the MokManager sequence (one-shot consumed) — continuing through the app (#270)"
     # Soft wait: qga_wait's timeout branch writes the failure ledger, and
-    # this re-arm must not be able to fail the run on its own — the boot
+    # this step must not be able to fail the run on its own — the boot
     # verdict owns the verdict.
-    local _mok_qga_deadline
+    local _mok_qga_deadline _verdict _continue_out _continue_rc=0
     _mok_qga_deadline=$(deadline_in 300)
     while ! past_deadline "$_mok_qga_deadline"; do
-        qga_probe && break
+        qga_windows_probe && break
         sleep 10
     done
-    qga_powershell "bcdedit --% /set {fwbootmgr} bootsequence $PHASE2_GUID /addfirst" >/dev/null 2>&1 || true
-    qga_powershell 'cmd.exe /c "shutdown.exe /a >NUL 2>&1 & shutdown.exe /r /t 1 /f >NUL 2>&1"' >/dev/null 2>&1 || true
+    # The startup task writes the verdict at boot; give it the same budget.
+    _mok_qga_deadline=$(deadline_in 180)
+    _verdict=""
+    while ! past_deadline "$_mok_qga_deadline"; do
+        _verdict=$(qga_read "${_phase2_root}\\wootc\\install\\recovery-verdict.json" 2>/dev/null | tr -d '\r' || true)
+        grep -q '"canContinue"[[:space:]]*:[[:space:]]*true' <<<"$_verdict" && break
+        sleep 10
+    done
+    printf '%s\n' "$_verdict" > "$ARTIFACT_DIR/mok-continue-verdict-$MOK_CONTINUES.json"
+    if grep -q '"canContinue"[[:space:]]*:[[:space:]]*true' <<<"$_verdict"; then
+        product_pass mok-continue-offered "Windows after MokManager: the startup verdict offers Continue (#270)"
+    else
+        product_fail "Windows after MokManager: the startup verdict does not offer Continue (got: '$(printf '%s' "$_verdict" | tr -d '\n' | head -c 400)')"
+    fi
+    if [ "$GUI_FRONTEND" = native ]; then
+        if gui_wait_interactive_session 300 && native_continue_capture "$MOK_CONTINUES"; then
+            product_pass mok-continue-gui "Continue pressed in the app (UIA); the engine restarted Windows"
+        else
+            product_fail "The app's Continue did not restart Windows into the installed system"
+        fi
+    else
+        # shellcheck disable=SC2016 # PowerShell variables are literal.
+        _continue_out=$(qga_powershell '& cmd.exe /d /c "C:\wootc\wootc.exe recover --continue 2>&1"; exit $LASTEXITCODE' 2>&1) || _continue_rc=$?
+        printf '%s\n' "$_continue_out" > "$ARTIFACT_DIR/mok-continue-cli-$MOK_CONTINUES.log"
+        if [ "$_continue_rc" -eq 0 ]; then
+            product_pass mok-continue-cli "wootc.exe recover --continue armed the one-shot and restarts Windows"
+        else
+            product_fail "wootc.exe recover --continue failed (exit $_continue_rc): $(printf '%s' "$_continue_out" | tr -d '\r' | tail -3)"
+        fi
+    fi
     BOOT_DEADLINE=$(deadline_in "$TIMEOUT")
 }
 
@@ -4738,7 +4774,7 @@ while ! past_deadline "$BOOT_DEADLINE"; do
     if [ "$MOK_REARM_WANTED" = true ] && [ $(( $(date +%s) - MOK_SEQ_DONE_AT )) -ge 60 ] \
         && qga_windows_probe; then
         info "Windows answers QGA after the MokManager sequence (no serial marker seen)"
-        mok_rearm_phase2
+        mok_continue_phase2
         snapshot_serial || true
         LAST_BYTE=$(stat -c%s "$PTY" 2>/dev/null || echo 0)
         continue
@@ -4783,7 +4819,7 @@ while ! past_deadline "$BOOT_DEADLINE"; do
             _mok_seq_tail=$(tail -c +"$((CURRENT_BYTE + 1))" "$PTY" 2>/dev/null || true)
             LAST_BYTE=$(stat -c%s "$PTY" 2>/dev/null || echo 0)
             if [ "$MOK_REARM_WANTED" = true ] && mok_windows_return_seen "$_mok_seq_tail"; then
-                mok_rearm_phase2
+                mok_continue_phase2
                 snapshot_serial || true
                 LAST_BYTE=$(stat -c%s "$PTY" 2>/dev/null || echo 0)
             fi
@@ -4793,7 +4829,7 @@ while ! past_deadline "$BOOT_DEADLINE"; do
         # (slower firmware, or a boot cycle later): same one-time re-arm.
         if [ "$MOK_REARM_WANTED" = true ] \
             && mok_windows_return_seen "$(tail -c +"$((MOK_SEQ_BYTE0 + 1))" "$PTY" 2>/dev/null || true)"; then
-            mok_rearm_phase2
+            mok_continue_phase2
             snapshot_serial || true
             LAST_BYTE=$(stat -c%s "$PTY" 2>/dev/null || echo 0)
             continue

@@ -115,7 +115,7 @@ class RunnerWiringTests(unittest.TestCase):
 
     def test_every_windows_return_rearm_follows_a_wanted_event(self):
         loop = self.loop()
-        rearms = [m.start() for m in re.finditer(r"\n\s+mok_rearm_phase2\n", loop)]
+        rearms = [m.start() for m in re.finditer(r"\n\s+mok_continue_phase2\n", loop)]
         # Serial marker in the consumed span, in later output, and Windows
         # positively answering QGA.
         self.assertEqual(len(rearms), 3)
@@ -134,6 +134,17 @@ class RunnerWiringTests(unittest.TestCase):
         loop = self.loop()
         at = loop.index("Windows answers QGA after the MokManager sequence")
         self.assertIn("qga_windows_probe", loop[loop.rindex("if ", 0, at):at])
+
+    def test_the_windows_return_continues_through_the_product_not_bcdedit(self):
+        # #270: after MokManager a real user is in Windows with nothing armed.
+        # The harness does what that user does (the app's Continue, or the
+        # documented recover --continue); it never re-arms with bcdedit.
+        body = RUNNER[RUNNER.index("mok_continue_phase2() {"):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("bcdedit", body)
+        self.assertNotIn("shutdown.exe", body)
+        self.assertIn("native_continue_capture", body)
+        self.assertIn("recover --continue", body)
 
     def test_a_driven_sequence_still_wants_its_rearm(self):
         loop = self.loop()
