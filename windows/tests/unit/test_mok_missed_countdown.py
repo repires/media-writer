@@ -90,13 +90,24 @@ class RunnerWiringTests(unittest.TestCase):
 
     def test_every_windows_return_rearm_follows_a_wanted_event(self):
         loop = self.loop()
-        rearms = [m.start() for m in re.finditer(r"\n\s+mok_rearm_phase2\n", loop)]
+        rearms = [m.start() for m in re.finditer(r"\n\s+mok_continue_phase2\n", loop)]
         self.assertEqual(len(rearms), 2)
         for at in rearms:
             self.assertIn('[ "$MOK_REARM_WANTED" = true ]', loop[loop.rindex("if ", 0, at):at])
         self.assertNotIn("MOK_REARMED", RUNNER)
         # Only a driven sequence hands the firmware back and wants a re-arm.
         self.assertEqual(RUNNER.count("MOK_REARM_WANTED=true"), 1)
+
+    def test_the_windows_return_continues_through_the_product_not_bcdedit(self):
+        # #270: after MokManager a real user is in Windows with nothing armed.
+        # The harness does what that user does (the app's Continue, or the
+        # documented recover --continue); it never re-arms with bcdedit.
+        body = RUNNER[RUNNER.index("mok_continue_phase2() {"):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("bcdedit", body)
+        self.assertNotIn("shutdown.exe", body)
+        self.assertIn("native_continue_capture", body)
+        self.assertIn("recover --continue", body)
 
     def test_a_driven_sequence_still_wants_its_rearm(self):
         loop = self.loop()

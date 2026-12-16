@@ -151,8 +151,8 @@ E2E=tests/e2e/run-e2e.sh
     # shared function called from both the consumed-span scan and the
     # fresh-output branch, still gated once-only.
     local E2E=tests/e2e/run-e2e.sh
-    grep -q 'mok_rearm_phase2()' "$E2E"
-    [ "$(grep -c '^\( \)*mok_rearm_phase2$' "$E2E")" -ge 2 ]
+    grep -q 'mok_continue_phase2()' "$E2E"
+    [ "$(grep -c '^\( \)*mok_continue_phase2$' "$E2E")" -ge 2 ]
     grep -q '_mok_seq_tail=' "$E2E"
     grep -B2 'grep -aq .starting Boot..\* "Windows Boot Manager"' "$E2E" | grep -q '_mok_seq_tail\|NEW_OUTPUT' || true
     grep -q '^    MOK_REARM_WANTED=false$' "$E2E"
