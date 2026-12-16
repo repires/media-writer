@@ -1342,7 +1342,7 @@ snapshot_before_deployer() {
 # The retry is gated on the output actually naming a transport failure, so a real
 # Containerfile or dracut error still fails on the first attempt instead of being
 # repeated three times over five minutes.
-WOOTC_BUILD_TRANSIENT_RE='unexpected EOF|happened during read|TLS handshake timeout|i/o timeout|connection reset by peer|no such host|[Tt]emporary failure in name resolution|net/http: request canceled|dial tcp|unexpected HTTP status: 5[0-9][0-9]|Bad Gateway|Service Unavailable|Gateway Time|Internal Server Error|toomanyrequests|Too Many Requests'
+WOOTC_BUILD_TRANSIENT_RE='unexpected EOF|happened during read|TLS handshake timeout|i/o timeout|connection reset by peer|no such host|[Tt]emporary failure in name resolution|net/http: request canceled|dial tcp|unexpected HTTP status: 5[0-9][0-9]|Bad Gateway|Service Unavailable|Gateway Time|Internal Server Error|toomanyrequests|Too Many Requests|unable to retrieve auth token'
 
 # podman_build_retry <tag> <podman build args...>
 podman_build_retry() {
