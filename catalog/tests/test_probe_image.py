@@ -244,3 +244,51 @@ def test_result_refuses_an_image_without_the_bootc_label():
     found = {"kernel": ("usr/lib/modules/6.1.0/vmlinuz", pe(None))}
     out = pi.result("ghcr.io/x/y:stable", "", "amd64", {}, ("composefs", "test"), found)
     assert (out["offerable"], out["bootloader"], out["signers"]) == (False, "systemd-boot", [])
+
+
+def test_scan_tar_records_enabled_reboot_units():
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in ("etc/systemd/system/multi-user.target.wants/bazzite-hardware-setup.service",
+                     "etc/systemd/system/multi-user.target.wants/brew-setup.service",
+                     "usr/lib/systemd/system/bazzite-hardware-setup.service.d/x.conf"):
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, "/usr/lib/systemd/system/x.service"
+            tar.addfile(info)
+    buf.seek(0)
+    found = {}
+    pi.scan_tar(buf, found)
+    assert found["reboot-units"] == {"bazzite-hardware-setup.service"}
+
+
+def test_result_reports_size_and_reboot_units():
+    found = {"reboot-units": {"bazzite-hardware-setup.service"}}
+    out = pi.result("ghcr.io/x/y:stable", "", "amd64", {}, ("ostree", "test"), found, 123)
+    assert out["compressedSize"] == 123
+    assert out["firstBootReboot"] == ["bazzite-hardware-setup.service"]
+    assert pi.result("ghcr.io/x/y:stable", "", "amd64", {}, ("ostree", "test"), {})["firstBootReboot"] == []
+
+
+@pytest.mark.parametrize("annotations, found, read_all, want", [
+    # bluefin: rpm-ostree annotations name both packages.
+    ([{"ostree.components": "dedi:meta:flatpak cups"}], {}, False, {"flatpak": True, "cups": True}),
+    # zirconium-hawaii: chunkah component paths.
+    ([{"org.chunkah.component": "xattr/components/flatpak"}, {"org.chunkah.component": "components/cups"}],
+     {}, False, {"flatpak": True, "cups": True}),
+    # amyos: one empty annotation, every layer read, neither command found.
+    ([{"ostree.components": ""}], {}, True, {"flatpak": False, "cups": False}),
+    ([{"ostree.components": ""}], {"tools": {"flatpak"}}, True, {"flatpak": True, "cups": False}),
+    # annotated with packages, but not these: absent.
+    ([{"ostree.components": "kernel"}], {}, False, {"flatpak": False, "cups": False}),
+    # no package names and not every layer read: unknown.
+    ([{}], {}, False, {"flatpak": None, "cups": None}),
+])
+def test_migration_tools(annotations, found, read_all, want):
+    assert pi.migration_tools(found, [{"annotations": a} for a in annotations], read_all) == want
+
+
+def test_scan_tar_records_migration_commands():
+    stream = tar_bytes([("usr/bin/flatpak", b"\x7fELF", None), ("usr/bin/lpstat", b"\x7fELF", None)])
+    found = {}
+    pi.scan_tar(stream, found)
+    assert found["tools"] == {"flatpak", "cups"}
