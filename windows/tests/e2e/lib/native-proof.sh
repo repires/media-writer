@@ -20,9 +20,15 @@ $lines = @("@echo off", "start `"`" /b powershell.exe -NoProfile -STA -Execution
 # #276: continue mode starts only the observer. The app must already be
 # open, opened by the logon task.
 if ("'"$mode"'" -eq "return") {
-    $lines += "set WOOTC_E2E_DRIVE=0"
-    $lines += "set WOOTC_PRELOAD=0"
-    $lines += ("start `"`" `"" + $c.packagePath + "`"")
+    $open = @("@echo off", "set WOOTC_E2E_DRIVE=0", "set WOOTC_PRELOAD=0", ("start `"`" `"" + $c.packagePath + "`""))
+    # A standard account opens the app itself from the Run box
+    # (standard_user_keyboard_launch): a scheduled task cannot bring the
+    # elevation prompt of a standard account to the front.
+    if ("'"${STANDARD_USER:-false}"'" -eq "true") {
+        $open | Set-Content -LiteralPath (Join-Path $env:WINDIR "wootc-e2e-return.cmd") -Encoding ascii
+    } else {
+        $lines += $open[1..3]
+    }
 }
 $launcher = Join-Path $d "'"$mode"'.cmd"
 $lines | Set-Content -LiteralPath $launcher -Encoding ascii
@@ -44,7 +50,16 @@ $d = "'"$NATIVE_PROOF_GUEST"'"
 if (Test-Path -LiteralPath $d) { throw "Native observer directory already exists; refusing stale proof" }
 New-Item -ItemType Directory -Path $d | Out-Null
 $acl = New-Object Security.AccessControl.DirectorySecurity
-$acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)")
+# On a standard-account run the observer runs as that account, not as an
+# administrator: it must write its journey files, state and verdict here
+# (run 50309841197 wrote nothing and timed out). Modify for that one SID.
+$sddl = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+$observerSid = "'"$([ "${STANDARD_USER:-false}" = true ] && printf '%s' "${STANDARD_USER_SID:-}")"'"
+if ($observerSid) {
+    if ($observerSid -notmatch "^S-1-5-21-[0-9-]+$") { throw "Native observer account SID is not a local account SID" }
+    $sddl += "(A;OICI;0x1301bf;;;" + $observerSid + ")"
+}
+$acl.SetSecurityDescriptorSddlForm($sddl)
 Set-Acl -LiteralPath $d -AclObject $acl
 Join-Path $bundle "Wootc.Shell.exe"' > "$NATIVE_PROOF_DIR/package-path.txt" || return 1
     python3 -c 'import json,pathlib,sys; p=pathlib.Path(sys.argv[1]); c=json.loads(p.read_text()); c["packagePath"]=pathlib.Path(sys.argv[2]).read_text().strip(); p.write_text(json.dumps(c))' \
@@ -88,17 +103,27 @@ native_proof_capture_return() {
 
 native_proof_observe_return() {
     native_proof_schedule return || return 1
+    # lib/standard-user.sh is loaded only on standard-account runs.
+    if [ "${STANDARD_USER:-false}" = true ]; then
+        standard_user_keyboard_launch wootc-e2e-return || { fail "Standard account: could not reopen the app from the Run box"; return 1; }
+    fi
     local deadline state journey suffix
     deadline=$(deadline_in 240)
     state=""
     while ! past_deadline "$deadline"; do
+        # A standard account's reopened app asks for the administrator again.
+        if [ "${STANDARD_USER:-false}" = true ]; then standard_user_answer_uac || true; fi
         state=$(qga_powershell '$d="'"$NATIVE_PROOF_GUEST"'"; if (Test-Path "$d\return.error") { Get-Content "$d\return.error" -Raw; exit 1 }; if (Test-Path "$d\return.done") { "observed" }' 2>/dev/null) || {
             fail "Native return observer failed: $state"; return 1;
         }
         [ "${state//$'\r'/}" = observed ] && break
         sleep 2
     done
-    [ "${state//$'\r'/}" = observed ] || { fail "Native return UIA/framebuffer observation timed out"; return 1; }
+    if [ "${state//$'\r'/}" != observed ]; then
+        # The observer writes why it is still waiting (return.state).
+        info "  native return observer was waiting on: $(qga_powershell '$f="'"$NATIVE_PROOF_GUEST"'\return.state"; if (Test-Path $f) { Get-Content $f -Raw } else { "no state written" }' 2>/dev/null | tr -d '\r' | head -3)"
+        fail "Native return UIA/framebuffer observation timed out"; return 1
+    fi
     for journey in "$@"; do
         for suffix in uia.json observation.json png; do
             qga_call read "$NATIVE_PROOF_GUEST\\$journey.$suffix" > "$NATIVE_PROOF_DIR/$journey.$suffix" || return 1

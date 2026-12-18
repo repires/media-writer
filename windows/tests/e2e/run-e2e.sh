@@ -116,6 +116,10 @@ REMOVE_WINDOWS=false
 # Let the first MokManager countdown run out (#286): see lib/mok.sh.
 MOK_MISS_FIRST=false
 [ "${WOOTC_E2E_MOK_MISS_FIRST:-0}" = 1 ] && MOK_MISS_FIRST=true
+# Install from a standard account with an administrator's password:
+# see lib/standard-user.sh.
+STANDARD_USER=false
+[ "${WOOTC_E2E_NATIVE_STANDARD_USER:-0}" = 1 ] && STANDARD_USER=true
 for arg in "$@"; do
     case "$arg" in
         --skip-build)   SKIP_BUILD=true ;;
@@ -127,6 +131,7 @@ for arg in "$@"; do
         --replace-windows) REPLACE_WINDOWS=true ;;  # #35 stage 1: make room after C:, then give it back
         --remove-windows) REMOVE_WINDOWS=true ;;  # #35 stage 4: after stage 3, delete Windows; the run ends in Linux
         --mok-miss-first) MOK_MISS_FIRST=true ;;  # #286: let the first MokManager countdown run out, then recover (from Windows, or from Linux on a Fedora-signed kernel)
+        --standard-user) STANDARD_USER=true ;;  # install from a standard account; type the admin password at UAC
         --fault-inject=*) FAULT_INJECT="${arg#--fault-inject=}" ; RECOVERY_CHECK=true ;;
         --recovery-check) RECOVERY_CHECK=true ;;
         --offline)      OFFLINE=true ;;  # guest has no NIC; deploy from a pre-staged bundle (#217)
@@ -279,6 +284,16 @@ case "$GUI_FRONTEND" in
             echo "[FAIL] WOOTC_E2E_NATIVE_INSTALLER must be inno|robocopy and WOOTC_E2E_NATIVE_UNELEVATED 0|1 (got '$NATIVE_INSTALLER', '$NATIVE_UNELEVATED')" >&2
             exit 1
         fi
+        if [ "$STANDARD_USER" = true ]; then
+            if [ "$NATIVE_UNELEVATED" != 1 ] || [ "$GUI_INSTALL" != true ]; then
+                echo "[FAIL] --standard-user needs --gui-install and WOOTC_E2E_NATIVE_UNELEVATED=1: a standard account's shell is never elevated" >&2
+                exit 1
+            fi
+            # The directive and the migration check read it.
+            export WOOTC_E2E_NATIVE_STANDARD_USER=1
+            # shellcheck source=tests/e2e/lib/standard-user.sh
+            source "$SCRIPT_DIR/lib/standard-user.sh"
+        fi
         if [ "$NATIVE_INSTALLER" = inno ]; then
             if ! NATIVE_INSTALLER_FILE=$(gui_native_installer_file "$SCRIPT_DIR/wootc-files/native-installer" "$NATIVE_BRAND" "$NATIVE_BUILD"); then
                 echo "[FAIL] WOOTC_E2E_NATIVE_INSTALLER=inno: wootc-files/native-installer must hold exactly $NATIVE_BRAND-native-preview-$NATIVE_BUILD.exe (build it with shell/packaging/compile-preview.ps1, or set WOOTC_E2E_NATIVE_INSTALLER=robocopy to copy the package instead)" >&2
@@ -318,6 +333,9 @@ if [ "$GUI_INSTALL" = true ] && [ "$RECOVERY_CHECK" = false ] && [ "$RESULT_SCEN
     if [ "$GUI_FRONTEND" = native ] && [ "$NATIVE_UNELEVATED" = 1 ]; then
         RESULT_REQUIRED="$RESULT_REQUIRED,native-shell-unelevated,native-engine-elevated"
     fi
+    # A standard-account run must prove the account and the prompts, or its
+    # green would read exactly like an administrator's run.
+    if [ "$STANDARD_USER" = true ]; then RESULT_REQUIRED="$RESULT_REQUIRED,standard-account-install"; fi
     # The "Replace Windows" proof must observe both halves, or a run that
     # skipped them would read as green.
     # Stage 3 rides on the same run: the move into the partitions, the way
@@ -3211,6 +3229,8 @@ Write-Output ("root-disk=" + ($disks -join ","))' 2>/dev/null | tr -d '\r' || tr
 }
 
 gui_install_arm() {
+    # A standard-account run first signs in to that account (seed and install are its).
+    if [ "$STANDARD_USER" = true ]; then standard_user_arm; fi
     # Seed while Windows is alive — the OEM path seeds inside
     # snapshot_before_deployer, which the GUI path never reaches, and the
     # driver's final act reboots the machine.
@@ -3328,12 +3348,29 @@ $mk = cmd.exe /d /c "schtasks /Create /TN wootc-gui-e2e /SC ONCE /ST $start /TR 
 $mkRc = $LASTEXITCODE
 Write-Output ("schtasks /Create rc=" + $mkRc + " :: " + ($mk -join " "))
 if ($mkRc -ne 0) { throw ("schtasks /Create failed rc=" + $mkRc) }
-$rn = cmd.exe /d /c "schtasks /Run /TN wootc-gui-e2e 2>&1"
-Write-Output ("schtasks /Run rc=" + $LASTEXITCODE + " :: " + ($rn -join " "))
+# On a standard account the shell asks for elevation at start. A process the task
+# scheduler starts has no right to the foreground, so Windows parks the UAC
+# prompt as a flashing taskbar button and typed keys go to Windows Search
+# (run 50216849226 searched Bing for the password). A person starts the app
+# themselves; the run does the same from the Run box
+# (standard_user_keyboard_launch), through a short command on PATH whose
+# name the VM keyboard types the same on any layout.
+'"\$keyboardLaunch = \$$([ "${STANDARD_USER:-false}" = true ] && echo true || echo false)"'
+if ($keyboardLaunch) {
+    Set-Content -LiteralPath (Join-Path $env:WINDIR "wootc-e2e-launch.cmd") -Value ("@call `"" + $launcher + "`"") -Encoding Ascii
+    Write-Output "schtasks /Run skipped: the standard account starts the app from the Run box"
+} else {
+    $rn = cmd.exe /d /c "schtasks /Run /TN wootc-gui-e2e 2>&1"
+    Write-Output ("schtasks /Run rc=" + $LASTEXITCODE + " :: " + ($rn -join " "))
+}
 Write-Output "task-scheduled"' 2>&1 | sed 's/^/    stage: /' || {
         fail "GUI staging failed before a trustworthy app launch"
         return 1
     }
+    # lib/standard-user.sh is loaded only on standard-account runs.
+    if [ "${STANDARD_USER:-false}" = true ]; then
+        standard_user_keyboard_launch || { fail "Standard account: could not start the app from the Run box"; return 1; }
+    fi
     # The QGA powershell completing only proves the task was scheduled, not
     # that wootc.exe actually started.  Poll for the real readiness signal:
     # e2e-ready.json (written by the drive loop every 2 s once the app
@@ -3365,6 +3402,7 @@ Write-Output "task-scheduled"' 2>&1 | sed 's/^/    stage: /' || {
             if qga_read 'C:\wootc\e2e-ready.json' >/dev/null 2>&1; then
                 break
             fi
+            if [ "$STANDARD_USER" = true ]; then standard_user_answer_uac; fi
             sleep 5
         done
     fi
@@ -3547,6 +3585,7 @@ else {
     c_free_gib=$(qga_powershell '[math]::Floor((Get-PSDrive C).Free / 1GB)' 2>/dev/null | tr -d '\r' | tail -1 || true)
     info "  C: has ${c_free_gib:-?} GiB free before the install"
     linux_room_record_before || { capture_vm_diagnostics; return 1; }
+    if [ "${STANDARD_USER:-false}" = true ]; then standard_user_focus_shell; fi
 
     step "Driving the REAL install through the live form (drive directive)..."
     local drive_directive_id drive_payload drive_ack
@@ -3760,6 +3799,9 @@ Write-Output 'gui-install-directive-written'" 2>/dev/null); then
             fi
             last_hint="$hint_now"
         fi
+        # A standard account's install session asks for the administrator's
+        # password again.
+        if [ "$STANDARD_USER" = true ]; then standard_user_answer_uac; fi
         # Until both are proven: the shell at medium integrity and the
         # install-session engine elevated (no-op once both are recorded).
         if [ "$GUI_FRONTEND" = native ] && [ "$NATIVE_UNELEVATED" = 1 ]; then
@@ -3822,6 +3864,13 @@ Write-Output 'gui-install-directive-written'" 2>/dev/null); then
         fi
         if [ "$screen" = "done" ]; then
             product_pass gui-install "GUI-driven install completed — real pipeline reached the done screen"
+            if [ "$STANDARD_USER" = true ]; then
+                if [ "$STANDARD_USER_PROMPTS" -ge 1 ] && [ "$GUI_NATIVE_SHELL_UNELEVATED_PROVEN" = true ] && [ "$GUI_NATIVE_ENGINE_ELEVATED_PROVEN" = true ]; then
+                    product_pass standard-account-install "The standard account $STANDARD_USER_NAME ($STANDARD_USER_SID) installed through the native shell; $STANDARD_USER_PROMPTS UAC credential prompt(s) on the secure desktop were answered with the administrator's password (captures standard-user-uac-*.png)"
+                else
+                    product_fail "standard-account install reached done without proof: prompts=$STANDARD_USER_PROMPTS shell-medium=$GUI_NATIVE_SHELL_UNELEVATED_PROVEN engine-elevated-as-admin=$GUI_NATIVE_ENGINE_ELEVATED_PROVEN"
+                fi
+            fi
             if [ "$GUI_FRONTEND" = native ]; then
                 product_pass native-shell "The native shell drove the install to done: $(printf '%s\n' "$single_out" | tr -d '\r' | sed -n 's/^native-shell-path: //p'), no Wails app running; installed by $NATIVE_INSTALLER, launched with run level $(gui_task_runlevel)"
                 if [ "$NATIVE_UNELEVATED" = 1 ] && { [ "$GUI_NATIVE_SHELL_UNELEVATED_PROVEN" = false ] || [ "$GUI_NATIVE_ENGINE_ELEVATED_PROVEN" = false ]; }; then

@@ -142,6 +142,30 @@ Decision, 2026-10-16: the first native release refuses an alternative administra
 A standard user who types another administrator's credentials gets the refusal, not an install.
 Support comes after that release, and only with the identity tests above.
 
+Decision, 2026-12-18: the native app installs from a standard account.
+The rule is narrow. The engine serves another account's shell only when that
+shell's token is a standard account: unsplit, with no Administrators group in
+any form. An administrator's shell still refuses another administrator.
+The person is captured from the shell's token through pipe impersonation
+(`captureNativeOriginalUserFromPipe`) for both sessions. Profile, account name,
+known folders and the HKCU program list come from that token or from
+`HKEY_USERS\<sid>`. The look, signed-in apps and cloud drive collectors read
+only the engine's own account, so they are skipped. The shell cannot open the
+administrator's token. It checks the pipe server PID against its retained
+runas handle, the session and the protected engine path; the engine checks
+its own elevation. After the install, the startup task (SYSTEM) writes
+`install\logon-status.json`. Only that account may read it, and nothing but
+SYSTEM and Administrators may change it. It holds the verdict word, Continue,
+the time and the app to open. The unelevated logon task reads it and takes the
+same decision as an administrator's task. Continue needs a new elevation.
+A standard-account install stages no BitLocker recovery key. With the key,
+the Linux root the person gets could open all of drive C:, other accounts
+included. Without it, Linux cannot open the Windows drive. The engine takes
+this from `engineActsForAnotherPerson` and never from the plan. It removes any
+key an earlier install left. It refuses Replace Windows on a BitLocker C:,
+and it sends the sentence the confirmation shows in
+`NativeInstallGrant.windowsDriveClosed` (`app/standard_account_bitlocker.go`).
+
 ## Disconnect, cancel, and recovery
 
 EOF or a crash of the shell must request cancellation. It cannot mean immediate process exit.

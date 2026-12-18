@@ -498,6 +498,21 @@ The legacy installer refuses if it cannot establish the original interactive use
 It also refuses if alternate-admin elevation changes that identity.
 Environment hints are not authority to collect another user's secrets.
 
+### Install from a standard account
+
+On many family PCs, the person who uses the PC has a standard account.
+Whoever set the PC up has an administrator account.
+Start the app in your own standard account.
+When the app must read or change this PC, Windows will ask for the password of an administrator on this PC (the person who set it up).
+That person types the password, and the app moves your files, not theirs.
+Your Windows look, signed-in apps and cloud drive settings are not copied from a standard account.
+If drive C: uses BitLocker, Linux won't be able to open the Windows drive, because this was set up from a standard account.
+The app does not save the BitLocker recovery key for Linux. Linux gets only what the app copies for you during setup.
+The key would let Linux open all of drive C:, including other people's files, and the administrator's password was not given for that.
+For the same reason, Replace Windows on a BitLocker PC needs the administrator's own account.
+After the restart into Linux, Continue in Windows asks for the administrator's password once more.
+This needs the native app; the legacy installer still refuses.
+
 If a copy of Documents from encrypted Windows fails, the bridge preserves an
 existing Documents directory on Linux. It does not hide native files behind a
 read-only Windows bind. Inspect the logged source path and use it for manual

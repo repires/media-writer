@@ -102,7 +102,12 @@ func productionInstallSteps(ctx context.Context, cfg InstallConfig, emit func(Pr
 			// "Replace Windows" (#35 stage 1): shrink C: and leave the empty
 			// Linux partitions first, so a refusal changes nothing else.
 			if cfg.ReplaceWindows {
-				if err := keepRoomRecoveryKey(cDriveBitLockerState(), captureBitLockerRecoveryKey, writeBitLockerKey); err != nil {
+				state := cDriveBitLockerState()
+				// The plan refused this already; the engine checks again here.
+				if err := replaceWindowsKeyRefusal(true, state != "off" && state != "", !engineActsForAnotherPerson()); err != nil {
+					return err
+				}
+				if err := keepRoomRecoveryKey(state, captureBitLockerRecoveryKey, writeBitLockerKey); err != nil {
 					return err
 				}
 				if err := makeLinuxRoom(cfg.DiskSizeGB); err != nil {
@@ -147,13 +152,11 @@ func productionInstallSteps(ctx context.Context, cfg InstallConfig, emit func(Pr
 			// This is a best-effort step: if the key cannot be extracted
 			// the install still proceeds, but the bridge will report that
 			// profiles are on an encrypted volume and could not be reached.
-			key := captureBitLockerRecoveryKey("C:")
-			if key != "" {
-				if err := writeBitLockerKey(key); err != nil {
-					fmt.Fprintf(os.Stderr, "[wootc] warning: could not store BitLocker recovery key: %v\n", err)
-				}
-			}
-			return nil
+			// A standard-account install stages no key: Linux then cannot
+			// open drive C: (standard_account_bitlocker.go).
+			return stageBitLockerKey(windowsDriveKeyFor(!engineActsForAnotherPerson()), bitLockerKeyStore{
+				capture: captureBitLockerRecoveryKey, write: writeBitLockerKey, discard: discardBitLockerKey,
+			})
 		}},
 		{StepInstallerLookingAtYourInstalledApps, 82, func() error {
 			// Registry-based program inventory (§4.3): enumerate HKLM/HKCU
@@ -166,6 +169,10 @@ func productionInstallSteps(ctx context.Context, cfg InstallConfig, emit func(Pr
 			return nil
 		}},
 		{StepInstallerCheckingYourSignedInApps, 90, func() error {
+			if !perUserCollectionFor(!engineActsForAnotherPerson()).Sessions {
+				fmt.Fprintln(os.Stderr, "[wootc] session collection skipped: the engine runs as another account (standard-account install)")
+				return nil
+			}
 			candidates, err := collectSessions()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "[wootc] session collection skipped: %v\n", err)
@@ -197,6 +204,10 @@ func productionInstallSteps(ctx context.Context, cfg InstallConfig, emit func(Pr
 			// physical disk, it does not exist. The manifest tells the
 			// Phase-2 bridge which rclone remotes to provision.
 			// Best-effort: never fail install.
+			if !perUserCollectionFor(!engineActsForAnotherPerson()).CloudDrives {
+				fmt.Fprintln(os.Stderr, "[wootc] cloud drive detection skipped: the engine runs as another account (standard-account install)")
+				return nil
+			}
 			recordCloudDrives()
 			return nil
 		}},
@@ -223,7 +234,9 @@ func productionInstallSteps(ctx context.Context, cfg InstallConfig, emit func(Pr
 			// the GUI. When declined we collect nothing and the deployed
 			// system keeps the image maker's desktop defaults — no slurp data
 			// means apply-look no-ops on first login.
-			if cfg.WindowsLook {
+			if cfg.WindowsLook && !perUserCollectionFor(!engineActsForAnotherPerson()).Look {
+				fmt.Fprintln(os.Stderr, "[wootc] look collection skipped: the engine runs as another account (standard-account install)")
+			} else if cfg.WindowsLook {
 				if err := collectLook(); err != nil {
 					fmt.Fprintf(os.Stderr, "[wootc] look collection skipped: %v\n", err)
 				}
