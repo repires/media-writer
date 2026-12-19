@@ -68,7 +68,8 @@ jobs:
           global-json-file: windows/shell/global.json
       # NuGet packages only: restore still resolves every version from the
       # project files, so a cache hit changes download time, not inputs.
-      - uses: actions/cache@v6.1.0 # zizmor: ignore[cache-poisoning] NuGet download cache only; restore resolves every version from the project files
+      - uses: actions/cache/restore@v6.1.0 # zizmor: ignore[cache-poisoning] NuGet download cache only; restore resolves every version from the project files
+        id: nuget
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('windows/shell/global.json', 'windows/shell/Directory.Build.props', 'windows/shell/**/*.csproj') }}

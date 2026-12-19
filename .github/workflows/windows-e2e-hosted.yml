@@ -172,7 +172,8 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: windows/shell/global.json
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache/restore@v6.1.0
+        id: nuget
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('windows/shell/global.json', 'windows/shell/Directory.Build.props', 'windows/shell/**/*.csproj') }}
