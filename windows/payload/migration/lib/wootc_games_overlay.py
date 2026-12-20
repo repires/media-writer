@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Per-game overlay and prefix (stage 3 of issue #79).
+
+    wootc_games_overlay.py prepare|mount|umount <linux-user>
+    wootc_games_overlay.py fresh <linux-user> <game-id>
+
+Reads ~/.config/wootc/bridge-games.json. For each adoptable game it makes
+~/.local/share/wootc/games/<id>/ with upper/ and work/ for an overlayfs, and a
+Wine/Proton prefix that holds a copy of the game's save folders. The lower layer
+is the read-only game folder under /run/wootc/host. Nothing is written there:
+Linux writes go to upper/. The game version (a fingerprint of the lower layer) is
+recorded at adoption. When Windows changes it later, the old upper layer is not
+mounted until `fresh` sets it aside. No network, no registry, no launcher files.
+"""
+import contextlib
+import ctypes
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import pwd
+import re
+import sys
+import time
+import types
+
+_spec = importlib.util.spec_from_file_location(
+    'wootc_import_safety', Path(__file__).resolve().parent / 'wootc_import_safety.py')
+safety = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(safety)
+Refusal = safety.Refusal
+
+RECORD = '.config/wootc/bridge-games.json'
+GAMES = '.local/share/wootc/games'
+IDENTIFIER = re.compile(r'[a-z0-9][a-z0-9-]*')
+MS_NOSUID, MS_NODEV = 2, 4
+# Characters that would split or escape the mount option string.
+BAD_OPTION = re.compile(r'[,:\\\n\x00]')
+
+
+def fingerprint(lower):
+    """sha256 of the relative path, size and mtime of the files of the lower layer."""
+    digest = hashlib.sha256()
+    stack = [Path(lower)]
+    while stack:
+        folder = stack.pop()
+        with os.scandir(folder) as scan:
+            items = sorted(scan, key=lambda e: e.name)
+        for entry in items:
+            info = entry.stat(follow_symlinks=False)
+            relative = str(Path(entry.path).relative_to(lower))
+            digest.update(f'{relative}\0{info.st_size}\0{info.st_mtime_ns}\0'.encode('utf-8', 'surrogateescape'))
+            if entry.is_dir(follow_symlinks=False):
+                stack.append(Path(entry.path))
+    return digest.hexdigest()
+
+
+def game_id(game):
+    key = '\0'.join(str(game.get(k) or '') for k in ('launcher', 'launcherId', 'title', 'path'))
+    slug = re.sub(r'[^a-z0-9]+', '-', str(game.get('title') or 'game').casefold()).strip('-')[:32] or 'game'
+    return f'{slug}-{hashlib.sha256(key.encode()).hexdigest()[:10]}'
+
+
+def inside(host, path):
+    try:
+        Path(os.path.realpath(path)).relative_to(os.path.realpath(host))
+    except ValueError:
+        return False
+    return True
+
+
+def adoptable(game):
+    return (game.get('state') == 'found' and game.get('path')
+            and not any(a.get('linux') == 'blocked' for a in game.get('antiCheat') or []))
+
+
+def account_for(home, account):
+    """The target user. Tests pass none: then the owner of the home stands in."""
+    if account is not None:
+        return account
+    info = os.stat(home)
+    return types.SimpleNamespace(pw_uid=info.st_uid, pw_gid=info.st_gid, pw_dir=str(home))
+
+
+def read_json(home, relative):
+    """Read a user-side JSON file through the no-symlink, owner-checked path."""
+    try:
+        raw = home.read(relative)
+        return json.loads(raw) if raw is not None else None
+    except ValueError as error:
+        if isinstance(error, Refusal):
+            raise
+        return None
+
+
+def game_lower(host, game):
+    """The validated lower layer of an inventory game, or (None, reason)."""
+    if not adoptable(game):
+        return None, 'not adoptable: ' + str(game.get('state'))
+    lower = Path(game['path'])
+    if not inside(host, lower) or not lower.is_dir() or lower.is_symlink():
+        return None, 'not a folder on the Windows drive'
+    if BAD_OPTION.search(str(lower)):
+        return None, 'path cannot be used in a mount option'
+    return lower, None
+
+
+def copy_saves(game, saves, home, prefix_user, host):
+    """Copy matching save folders into the prefix. Never overwrites a Linux save.
+
+    prefix_user is relative to the home; every write goes through the home's
+    no-symlink directory fds and creates user-owned files."""
+    names = {str(game.get('title') or '').casefold(), Path(game['path']).name.casefold()}
+    copied = []
+    for save in saves:
+        source = Path(save.get('path') or '')
+        parts = PureWindowsPath(save.get('windowsPath') or '').parts
+        if source.name.casefold() not in names or len(parts) < 4 or parts[1].casefold() != 'users':
+            continue
+        if not inside(host, source) or not source.is_dir() or source.is_symlink():
+            continue
+        destination = str(Path(prefix_user).joinpath(*parts[3:]))
+        try:
+            with home.directory(destination, create=False):
+                copied.append(destination)
+                continue
+        except FileNotFoundError:
+            pass
+        except Refusal:
+            continue
+        try:
+            with home.directory(destination):
+                pass
+            for folder, directories, files in os.walk(source):
+                relative = Path(folder).relative_to(source)
+                directories[:] = sorted(d for d in directories if not (Path(folder) / d).is_symlink())
+                for name in sorted(directories):
+                    with home.directory(str(Path(destination) / relative / name)):
+                        pass
+                for name in sorted(files):
+                    path = Path(folder) / name
+                    if not path.is_symlink():
+                        home.publish(str(Path(destination) / relative / name), source=path)
+        except (Refusal, OSError):
+            continue
+        copied.append(destination)
+    return copied
+
+
+def prepare(home_path, host, user, account=None):
+    host = Path(host)
+    home = safety.Home(account_for(home_path, account))
+    try:
+        record = read_json(home, RECORD) or {}
+        result = {'games': [], 'skipped': []}
+        for game in record.get('games') or []:
+            title = game.get('title')
+            lower, reason = game_lower(host, game)
+            if lower is None:
+                result['skipped'].append({'title': title, 'reason': reason})
+                continue
+            identifier = game_id(game)
+            root = f'{GAMES}/{identifier}'
+            for name in ('upper', 'work', 'merged'):
+                with home.directory(f'{root}/{name}'):
+                    pass
+            version = fingerprint(lower)
+            state = read_json(home, f'{root}/state.json') or {}
+            status = 'ready'
+            if state.get('version') and state['version'] != version:
+                status = 'stale'
+            entry = {'id': identifier, 'title': title, 'lower': str(lower),
+                     'version': state.get('version') or version, 'currentVersion': version, 'status': status}
+            if status == 'ready':
+                prefix_user = f'{root}/prefix/drive_c/users/{user}'
+                with home.directory(prefix_user):
+                    pass
+                entry['saves'] = copy_saves(game, record.get('saveFolders') or [], home, prefix_user, host)
+            entry['adoptedAt'] = state.get('adoptedAt') or int(time.time())
+            home.record(f'{root}/state.json', entry)
+            result['games'].append(entry)
+        return result
+    finally:
+        home.close()
+
+
+def libc():
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def system_mount(options, target):
+    if libc().mount(b'overlay', target.encode(), b'overlay', MS_NOSUID | MS_NODEV, options.encode()) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
+def system_umount(target):
+    if libc().umount2(target.encode(), 0) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
+def is_mounted(parent_fd, child_fd):
+    return os.fstat(parent_fd).st_dev != os.fstat(child_fd).st_dev
+
+
+def fd_path(fd):
+    return f'/proc/self/fd/{fd}'
+
+
+def mount(home_path, host, account=None, mounter=system_mount, mounted=is_mounted):
+    """Mount the overlays. Runs as root, so every user-side directory is opened
+    through the no-symlink, owner-checked fd chain and handed to the kernel as
+    /proc/self/fd/N. The lower layer is re-derived from the inventory, never
+    taken from state.json."""
+    host = Path(host)
+    home = safety.Home(account_for(home_path, account))
+    mounts = []
+    try:
+        for game in (read_json(home, RECORD) or {}).get('games') or []:
+            lower, _ = game_lower(host, game)
+            if lower is None:
+                continue
+            identifier = game_id(game)
+            root = f'{GAMES}/{identifier}'
+            try:
+                state = read_json(home, f'{root}/state.json') or {}
+                if state.get('status') != 'ready' or fingerprint(lower) != state.get('version'):
+                    continue
+                with contextlib.ExitStack() as stack:
+                    base = stack.enter_context(home.directory(root, create=False))
+                    fds = {n: stack.enter_context(home.directory(f'{root}/{n}', create=False))
+                           for n in ('merged', 'upper', 'work')}
+                    lower_fd = os.open(lower, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    stack.callback(os.close, lower_fd)
+                    if mounted(base, fds['merged']):
+                        continue
+                    options = (f'lowerdir={fd_path(lower_fd)},upperdir={fd_path(fds["upper"])},'
+                               f'workdir={fd_path(fds["work"])}')
+                    mounter(options, fd_path(fds['merged']))
+                    mounts.append(identifier)
+            except (OSError, Refusal):
+                continue
+        return mounts
+    finally:
+        home.close()
+
+
+def umount(home_path, account=None, unmounter=system_umount, mounted=is_mounted):
+    home = safety.Home(account_for(home_path, account))
+    done = []
+    try:
+        try:
+            with home.directory(GAMES, create=False) as games:
+                names = sorted(os.listdir(games))
+        except (OSError, Refusal):
+            return done
+        for name in names:
+            if not IDENTIFIER.fullmatch(name):
+                continue
+            try:
+                with home.directory(f'{GAMES}/{name}', create=False) as base, \
+                        home.directory(f'{GAMES}/{name}/merged', create=False) as merged:
+                    if mounted(base, merged):
+                        unmounter(fd_path(merged))
+                        done.append(name)
+            except (OSError, Refusal):
+                continue
+        return done
+    finally:
+        home.close()
+
+
+def fresh(home_path, host, identifier, account=None):
+    """Set the old upper layer aside and adopt the current version of the game."""
+    if not IDENTIFIER.fullmatch(identifier):
+        raise ValueError('unknown game: ' + identifier)
+    home = safety.Home(account_for(home_path, account))
+    root = f'{GAMES}/{identifier}'
+    try:
+        entry = read_json(home, f'{root}/state.json')
+        if not entry:
+            raise ValueError('unknown game: ' + identifier)
+        stamp = time.strftime('%Y%m%dT%H%M%S')
+        with home.directory(root, create=False) as base:
+            with home.directory(f'{root}/merged', create=False) as merged:
+                if is_mounted(base, merged):
+                    raise ValueError('unmount the game first')
+            for name in ('upper', 'work'):
+                try:
+                    os.stat(name, dir_fd=base, follow_symlinks=False)
+                    os.rename(name, f'{name}.old-{stamp}', src_dir_fd=base, dst_dir_fd=base)
+                except FileNotFoundError:
+                    pass
+                with home.directory(f'{root}/{name}'):
+                    pass
+            os.unlink('state.json', dir_fd=base)
+        return entry
+    finally:
+        home.close()
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] not in ('prepare', 'mount', 'umount', 'fresh') or \
+            (argv[0] == 'fresh') != (len(argv) == 3) or len(argv) > 3:
+        print('usage: wootc-games-overlay prepare|mount|umount <linux-user> | fresh <linux-user> <game-id>',
+              file=sys.stderr)
+        return 2
+    account = pwd.getpwnam(argv[1])
+    home = account.pw_dir
+    host = Path(os.environ.get('WOOTC_HOST', '/run/wootc/host'))
+    if argv[0] == 'prepare':
+        out = prepare(home, host, argv[1], account)
+    elif argv[0] == 'mount':
+        out = {'mounted': mount(home, host, account)}
+    elif argv[0] == 'umount':
+        out = {'unmounted': umount(home, account)}
+    else:
+        fresh(home, host, argv[2], account)
+        out = {'fresh': argv[2], 'note': 'Run prepare to adopt the current version.'}
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, KeyError) as error:
+        print(json.dumps({'status': 'failed', 'failed': [{'error': str(error)}]}))
+        sys.exit(1)
