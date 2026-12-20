@@ -47,6 +47,7 @@ workflows:
     '.github/workflows/brand.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/catalog-intake-candidate.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
@@ -55,10 +56,16 @@ workflows:
     '.github/workflows/catalog.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/drop-bot-review-requests.yml': []
+    '.github/workflows/e2e-proof-gate.yml':
+        - 'actions/checkout@v7.0.1'
+    '.github/workflows/fork-sync.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-node@v7.1.0'
     '.github/workflows/govulncheck.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
     '.github/workflows/helper.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
@@ -92,6 +99,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'flatpak/flatpak-github-actions@v6'
     '.github/workflows/macos-bootsahi-app-build.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
@@ -121,6 +129,9 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/screenshots.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/scripts.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-node@v7.1.0'
     '.github/workflows/windows-bitlocker-fixture-controls.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/windows-boot-assets.yml':
@@ -128,6 +139,7 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/windows-ci.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
@@ -170,10 +182,12 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/windows-native-configuration.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/windows-native-original-user.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
@@ -210,6 +224,7 @@ workflows:
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/windows-vm-qmp-controls.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'

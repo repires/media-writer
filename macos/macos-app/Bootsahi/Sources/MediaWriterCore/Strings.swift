@@ -40,7 +40,6 @@ public enum Strings {
     // Links from iso.tunaos.org (--target / tunaos-media-writer://build?target=)
     public static let linkErrorTitle = String(localized: "Couldn't open that link")
     public static let linkInvalid = String(localized: "That link could not be read.")
-    public static let linkBootablesUnsupported = String(localized: "This app does not open Bootables listings yet. Open the link in the Linux or Windows app.")
     public static let linkUnknownTarget = String(localized: "The system in that link is not available.")
     public static let linkBusy = String(localized: "Finish or cancel the current job, then open the link again.")
     public static let linkBusyInstall = String(localized: "Finish installing TunaOS on this Mac first, then open the link again.")
@@ -50,6 +49,15 @@ public enum Strings {
         String(localized: "Installer image: \(reference)")
     }
     public static let cellDigestChanged = String(localized: "The installer image changed since the link was made. Ask for a fresh link and try again.")
+
+    // Bootables links (…build?bootables=OWNER%2FID)
+    public static let linkBootablesFailed = String(localized: "The app could not check the system in that link.")
+    public static func bootablesImage(signer: String) -> String {
+        String(localized: "This system does not come from TunaOS. \(signer) built and signed it. The signature shows who built it, not that it is safe or that it starts on your computer.")
+    }
+    public static func bootablesSignerChanged(signer: String) -> String {
+        String(localized: "The system changed after the app checked it. \(signer) no longer signs it. Nothing was written. Open the link again.")
+    }
 
     public static func platformLabel(_ platform: String) -> String {
         switch platform {

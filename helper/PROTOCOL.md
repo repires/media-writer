@@ -121,6 +121,21 @@ Error kinds with extra fields:
 
    Before it downloads anything, `build` does these checks:
 
+   - **System image signature** (`build --target`, and `build --request`
+     without a `cell`). The helper checks that the pinned platform manifest
+     (`platformManifestDigest`, or the manifest the tag names when the
+     request pins none) carries a cosign signature of the catalog signer:
+     the `tuna-os/tunaOS` workflow `.github/workflows/reusable-build-image.yml`
+     on `main`, issued by GitHub Actions (`trustedSigners` in
+     `catalog/catalog.json`). A signature on the index that lists the
+     digest also counts. Nothing is built from an image that fails. The
+     failure is a `signature` error with the same `reason` values as
+     `--image` (`unsigned`, `other-signer`); a registry fault is `network`.
+     When the live overlay check below moves the base, the base that is
+     built is checked too. A `--request` file with `"customImage": true` and
+     no `cell` is refused with a `usage` error: a request file cannot name
+     its signer, so use `build --image REF SIGNER`. Paths with a `cell` are
+     unchanged (`medium` checks the installer image).
    - **Live overlay.** When the request pins `platformManifestDigest` but
      not `liveOverlayDigest`, the helper reads the published overlay
      (`ghcr.io/tuna-os/live-overlay:<variant>-<flavor>`) for the target
@@ -457,10 +472,8 @@ tunaos-media-writer://build?target=yellowfin%3Agnome%3Alinux%2Famd64
 
 ### A Bootables listing
 
-The Linux and Windows apps open Bootables listings. The macOS app does not
-yet: it refuses a `bootables` link with a message that says so.
-
-The Bootables site opens Escape Hatch on one of its listings with this link:
+The Bootables site opens Escape Hatch on one of its listings with this
+link. The Linux, macOS and Windows apps accept it:
 
 ```
 tunaos-media-writer://build?bootables=ublue-os%2Fbazzite
@@ -487,7 +500,10 @@ tunaos-media-writer://build?bootables=ublue-os%2Fbazzite
   - a listing whose image signature does not pass;
   - any link during a build or a write;
   - on Windows, any `bootables` link when the organization sets
-    `AllowedImages` or the brand hides the custom image field.
+    `AllowedImages` or the brand hides the custom image field;
+  - on macOS, any `bootables` link when the organization sets
+    `DisableWriteMedia`, as for a `target` link, or sets `AllowedImages`, as
+    on Windows.
 
 Any web page can open a link, thus the link is not a source of trust. The
 app takes only the name of a listing from it. The Bootables catalog names
@@ -571,9 +587,10 @@ tunaos-media-writer://migrate?image=ohio
 `TunaOS-Media-Writer-macOS.dmg`, `TunaOS-Media-Writer-Windows-x64.msi`,
 `TunaOS-Media-Writer-Linux-x86_64.flatpak`,
 `TunaOS-Media-Writer-Linux-aarch64.flatpak` (when built), `SHA256SUMS` (over
-the app assets) and `signing.json`. The release also holds `EscapeHatch.msix`,
-the unsigned package for the Microsoft Store submission. It is not a website
-download, and `signing.json` does not list it:
+the app assets) and `signing.json`. The unsigned Microsoft Store package `EscapeHatch.msix` is not a release
+asset: `release.yml` keeps it as the workflow artifact
+`TunaOS-Media-Writer-Windows-x64-msix`. It is not a website download, and
+`signing.json` does not list it:
 
 ```
 {"schemaVersion":1,"macos":"developer-id-notarized|adhoc","windows-x64":"authenticode|unsigned",

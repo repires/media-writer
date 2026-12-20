@@ -9,8 +9,9 @@ name: MSIX spike (Store package)
 #   .cer for a person to install on a test machine. That certificate must
 #   never ship.
 # - store_package (release.yml calls it so): the package is unsigned, as
-#   Partner Center takes it, with no certificate; release.yml attaches it
-#   to the GitHub Release. The Store signs what it distributes.
+#   Partner Center takes it, with no certificate; release.yml keeps it as a
+#   workflow artifact, not a GitHub Release asset (#308). The Store signs
+#   what it distributes.
 #
 # It never talks to the Store: the submission needs the owner's Partner
 # Center account, and a person does it (RELEASING.md).
@@ -31,8 +32,8 @@ on:
         description: 'Build the unsigned package for Store submission (no development certificate)'
         type: boolean
         default: false
-  # release.yml calls this with store_package: true and attaches the
-  # unsigned EscapeHatch.msix to the GitHub Release. A person uploads it to
+  # release.yml calls this with store_package: true and keeps the
+  # unsigned EscapeHatch.msix as a workflow artifact only. A person uploads it to
   # Partner Center; this workflow never talks to the Store (RELEASING.md).
   workflow_call:
     inputs:
@@ -68,15 +69,24 @@ jobs:
           global-json-file: windows/shell/global.json
       # NuGet packages only: restore still resolves every version from the
       # project files, so a cache hit changes download time, not inputs.
-      - uses: actions/cache@v6.1.0 # zizmor: ignore[cache-poisoning] NuGet download cache only; restore resolves every version from the project files
+      - uses: actions/cache/restore@v6.1.0 # zizmor: ignore[cache-poisoning] NuGet download cache only; restore resolves every version from the project files
+        id: nuget
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('windows/shell/global.json', 'windows/shell/Directory.Build.props', 'windows/shell/**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
-      - uses: actions/setup-go@v7.1.0 # zizmor: ignore[cache-poisoning] keeps the Go module cache; disabling it would change the job
+      # One Go module download cache per OS and arch, shared by every workflow
+      # that builds helper, windows/app or iso-builder/native. Only main saves it.
+      - uses: actions/cache/restore@v6.1.0 # zizmor: ignore[cache-poisoning] Go module download cache only; Go verifies every module against go.sum
+        id: go-mod
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('helper/go.sum', 'windows/app/go.sum', 'iso-builder/native/go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: windows/app/go.mod
-          cache-dependency-path: windows/app/go.sum
+          cache: false
       # The same publish the branded preview packages: shell first, then
       # the engine beside it, then the media helper and its image engine.
       # build-msix.ps1 consumes the result exactly as build-msi.ps1 does.
@@ -89,10 +99,10 @@ jobs:
         run: |
           go build -ldflags "-H windowsgui -X main.nativeBuildID=${{ github.sha }} -X main.brandID=tunaos" -o ../out/msix-bundle/wootc-engine.exe .
           if ($LASTEXITCODE -ne 0) { throw 'Engine build refused' }
-      - uses: actions/setup-go@v7.1.0 # zizmor: ignore[cache-poisoning] keeps the Go module cache; disabling it would change the job
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: helper/go.mod
-          cache-dependency-path: helper/go.sum
+          cache: false
       - name: Build the media helper and image engine into the bundle
         shell: pwsh
         run: |

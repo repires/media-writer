@@ -45,29 +45,42 @@ public enum LaunchLink {
         /// decides which build is installed.
         case migrateDigest
         case invalidSwitch
-        /// A `bootables` link: this app does not open Bootables listings
-        /// yet (helper/PROTOCOL.md, "A Bootables listing").
-        case bootablesUnsupported
+        /// `bootables` with a `target`, `cell` or `digest`.
+        case bootablesWithOther
+        /// Not exactly one `bootables`, or one that is not OWNER/ID.
+        case invalidBootables
     }
 
-    /// A parsed build link. `cell` and `digest` are "" when absent.
+    /// A parsed build link: a catalog target (with the optional `cell` and
+    /// `digest`, "" when absent) or a Bootables listing (`bootables`
+    /// OWNER/ID, with `target` ""). Never both.
     public struct Link: Equatable, Sendable {
         public var target: String
         public var cell: String
         public var digest: String
+        public var bootables: String
 
         public init(target: String, cell: String = "", digest: String = "") {
             self.target = target
             self.cell = cell
             self.digest = digest
+            self.bootables = ""
+        }
+
+        /// A link that names a Bootables listing, never an image.
+        public init(bootables: String) {
+            self.target = ""
+            self.cell = ""
+            self.digest = ""
+            self.bootables = bootables
         }
     }
 
-    /// The whole link: target, and the optional cell and digest.
+    /// The whole link: a Bootables listing, or the target with the optional
+    /// cell and digest.
     public static func parse(_ url: URL) throws -> Link {
-        if action(from: url) == action,
-           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "bootables" }) == true {
-            throw Failure.bootablesUnsupported
+        if let listing = try bootables(from: url) {
+            return Link(bootables: listing)
         }
         let target = try targetID(from: url)
         let (cell, digest) = try cellAndDigest(from: url)
@@ -223,6 +236,36 @@ public enum LaunchLink {
             return false
         }
         return !afterSeparator
+    }
+
+    /// The listing of a `tunaos-media-writer://build?bootables=OWNER%2FID`
+    /// link, or nil when the link has no `bootables`. Exactly one is allowed,
+    /// and none of `target`, `cell` or `digest` with it. Mirrors the Linux
+    /// app's `launch.parse_link`.
+    public static func bootables(from url: URL) throws -> String? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == scheme
+        else { throw Failure.notALink }
+        let items = parts.queryItems ?? []
+        let listings = items.filter { $0.name == "bootables" }
+        guard !listings.isEmpty else { return nil }
+        guard parts.host?.lowercased() == action, parts.path.isEmpty || parts.path == "/" else {
+            throw Failure.unknownAction
+        }
+        guard !items.contains(where: { ["target", "cell", "digest"].contains($0.name) }) else {
+            throw Failure.bootablesWithOther
+        }
+        guard listings.count == 1, let value = listings[0].value else { throw Failure.invalidBootables }
+        return try bootablesListing(value)
+    }
+
+    /// A Bootables listing `OWNER/ID`, each part `[a-z0-9][a-z0-9._-]*`.
+    public static func bootablesListing(_ value: String) throws -> String {
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+        guard value.count <= 200, parts.count == 2, isName(parts[0]), isName(parts[1]) else {
+            throw Failure.invalidBootables
+        }
+        return value
     }
 
     /// The `--target` value, checked for the shape of a catalog target id:

@@ -104,8 +104,6 @@ final class LaunchLinkTests: XCTestCase {
             (base + "&cell=--resume", .invalidCell),
             (base + "&cell=a", .invalidCell),
             ("tunaos-media-writer://build?cell=a", .missingTarget),
-            // macOS does not open Bootables listings yet.
-            ("tunaos-media-writer://build?bootables=ublue-os%2Fbazzite", .bootablesUnsupported),
         ]
         for (link, expected) in cases {
             XCTAssertThrowsError(try LaunchLink.parse(url(link)), link) {
@@ -253,10 +251,13 @@ final class LaunchLinkTests: XCTestCase {
                 XCTAssertNil(parsed, link)
                 continue
             }
-            XCTAssertEqual(parsed, LaunchLink.Link(
-                target: entry["target"] as? String ?? "",
-                cell: entry["cell"] as? String ?? "",
-                digest: entry["digest"] as? String ?? ""), link)
+            let listing = entry["bootables"] as? String ?? ""
+            XCTAssertEqual(parsed, listing.isEmpty
+                ? LaunchLink.Link(
+                    target: entry["target"] as? String ?? "",
+                    cell: entry["cell"] as? String ?? "",
+                    digest: entry["digest"] as? String ?? "")
+                : LaunchLink.Link(bootables: listing), link)
         }
     }
 
@@ -284,6 +285,38 @@ final class LaunchLinkTests: XCTestCase {
             let cell = try XCTUnwrap(entry["cell"] as? String)
             let image = try XCTUnwrap(entry["image"] as? String)
             XCTAssertEqual(LaunchLink.cell(cell, isIn: image), entry["inside"] as? Bool, cell)
+        }
+    }
+
+    // MARK: Bootables links (…build?bootables=OWNER%2FID)
+
+    func testBootablesLinkIsParsed() throws {
+        XCTAssertEqual(
+            try LaunchLink.parse(url("tunaos-media-writer://build?bootables=ublue-os%2Fbazzite")),
+            LaunchLink.Link(bootables: "ublue-os/bazzite"))
+        XCTAssertEqual(
+            try LaunchLink.parse(url("tunaos-media-writer://build?bootables=a1%2Fb.c_d-e")).target, "")
+    }
+
+    func testRefusedBootablesLinks() {
+        let cases: [(String, LaunchLink.Failure)] = [
+            ("tunaos-media-writer://build?bootables=", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=bazzite", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=ublue-os%2Fbazzite%2Fx", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=Ublue-os%2Fbazzite", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=ublue-os%2F.bazzite", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=ublue-os%2Fbazzite%0A", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=%2Fbazzite", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=a%2Fb&bootables=c%2Fd", .invalidBootables),
+            ("tunaos-media-writer://build?bootables=a%2Fb&target=x%3Ay%3Alinux%2Famd64", .bootablesWithOther),
+            ("tunaos-media-writer://build?bootables=a%2Fb&cell=ghcr.io%2Fx%3Ay", .bootablesWithOther),
+            ("tunaos-media-writer://build?bootables=a%2Fb&digest=sha256:" + String(repeating: "0", count: 64),
+             .bootablesWithOther),
+        ]
+        for (link, expected) in cases {
+            XCTAssertThrowsError(try LaunchLink.parse(url(link)), link) {
+                XCTAssertEqual($0 as? LaunchLink.Failure, expected, link)
+            }
         }
     }
 }
