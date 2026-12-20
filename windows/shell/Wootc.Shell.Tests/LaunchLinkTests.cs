@@ -53,7 +53,7 @@ public sealed class LaunchLinkTests
     [InlineData("Yellowfin:gnome:linux/amd64")]
     [InlineData("yellowfin:gnome")]
     [InlineData("yellowfin:gnome:linux")]
-    [InlineData("yellowfin:gnome:linux/amd64/v8/extra")]
+    [InlineData("yellowfin:gnome:linux-x/amd64")]
     [InlineData("yellowfin:gnome:linux/amd64/")]
     [InlineData("yellow fin:gnome:linux/amd64")]
     [InlineData("yellowfin:gnome:linux/amd64;calc.exe")]
