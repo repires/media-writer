@@ -141,12 +141,14 @@ Each status below is "proven", "unproven" or "not run". A status is
 
 ## The package in a release
 
-Each release of the apps contains `EscapeHatch.msix`. `release.yml` calls
+`release.yml` builds `EscapeHatch.msix` and keeps it as the workflow artifact
+`TunaOS-Media-Writer-Windows-x64-msix`; it is not attached to the GitHub
+Release (#308). `release.yml` calls
 the workflow with `store_package`. The script then makes the package with
 `-Unsigned`. It makes no certificate. The Store signs the package after it
 accepts it.
 
-A person cannot install the package in a release. On 2026-12-15, the
+A person cannot install this package. On 2026-12-15, the
 `EscapeHatch.msix` of `media-writer-v0.11.0` had no `AppxSignature.p7x`
 file, and `osslsigncode verify` found no signature. Windows does not
 install a package with no signature. App Installer says "Ask the
@@ -166,7 +168,8 @@ On 2026-12-15, run [49575804255](https://github.com/tuna-os/escape-hatch/actions
 the MSI and for the MSIX. `Add-AppxPackage` refused the MSIX with
 `0x800B0100`, "No signature was present in the subject".
 
-The workflow stops when the package is in the release. The submission to
+The workflow stops when the package is in the workflow artifact
+`TunaOS-Media-Writer-Windows-x64-msix`, not the GitHub Release. The submission to
 the Store is a manual step. It needs the Partner Center account of the
 owner. `RELEASING.md` gives the steps.
 
