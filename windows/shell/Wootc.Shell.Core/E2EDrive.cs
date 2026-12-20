@@ -35,7 +35,7 @@ public sealed class E2EDriveDirective
 {
     public const int MaximumBytes = 16384;
     private static readonly Regex DirectiveIdPattern = new("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> Actions = new(StringComparer.Ordinal) { "install", "reboot", "prepare-vm" };
+    private static readonly HashSet<string> Actions = new(StringComparer.Ordinal) { "install", "reboot", "prepare-vm", "manage-move" };
     private static readonly HashSet<string> TextFields = new(StringComparer.Ordinal)
         { "image", "username", "password", "hostname", "encryption", "storageId" };
     private static readonly HashSet<string> Required = new(StringComparer.Ordinal)
@@ -235,7 +235,7 @@ public sealed record DriveObservation(DriveScreen Screen, bool? InstallButtonDis
 // Refuse: do nothing to the form; the session's DriveError says why and the
 // report carries it. AcknowledgeMok checks the MOK guide's "I'm ready" box,
 // as a person does before Restart now.
-public enum DriveCommand { None, MapInstall, ClickInstall, Reboot, Refuse, AcknowledgeMok }
+public enum DriveCommand { None, MapInstall, ClickInstall, Reboot, Refuse, AcknowledgeMok, ClickManageMove }
 
 public sealed class E2EDriveSession
 {
@@ -246,6 +246,7 @@ public sealed class E2EDriveSession
     public bool InstallRequested { get; private set; }
     public bool InstallDriven { get; private set; }
     public bool RebootDriven { get; private set; }
+    public bool ManageMoveRequested { get; private set; }
     // Why this session refused the install directive. Once set, the session
     // never maps or clicks for this run, and every report carries it.
     public string? DriveError { get; private set; }
@@ -286,6 +287,11 @@ public sealed class E2EDriveSession
                 if (observed.Screen != DriveScreen.Done || !InstallDriven || RebootDriven || installDirectiveId != directive.DirectiveId)
                     return DriveCommand.None;
                 return observed.MokGuideShown && !observed.MokAcknowledged ? DriveCommand.AcknowledgeMok : DriveCommand.Reboot;
+            case "manage-move":
+                // The Manage screen's Move button, pressed once; the view reads the
+                // installation first and says whether Move was offered.
+                if (ManageMoveRequested || observed.Screen != DriveScreen.Control) return DriveCommand.None;
+                return DriveCommand.ClickManageMove;
             default:
                 // The native shell has no VM preparation surface yet.
                 return DriveCommand.None;
@@ -311,6 +317,11 @@ public sealed class E2EDriveSession
     // Call before the click: a click whose handler partly ran is never replayed.
     public void MarkInstallRequested() => InstallRequested = true;
     public void MarkInstallDriven() => InstallDriven = true;
+    // Call before the click: a click whose handler partly ran is never replayed.
+    public void MarkManageMoveRequested() => ManageMoveRequested = true;
+    // Why the Move press did not start; the engine takes no report for it.
+    public string? ManageMoveFailure { get; private set; }
+    public void MarkManageMoveFailure(string reason) => ManageMoveFailure = reason;
     public void MarkRebootDriven() => RebootDriven = true;
 
     // What the restart call answered: null until the view made it, "ok", or

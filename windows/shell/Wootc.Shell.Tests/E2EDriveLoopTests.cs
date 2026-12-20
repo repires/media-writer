@@ -60,6 +60,10 @@ public sealed class E2EDriveLoopTests
         public bool MokShown, MokAcknowledged;
         public int Acknowledgements;
         public void AcknowledgeMok() { Acknowledgements++; MokAcknowledged = true; }
+        // The view reads the installation, then says whether Move was offered.
+        public bool MoveOffered;
+        public int MoveClicks;
+        public Task<bool> ClickManageMoveAsync() { MoveClicks++; return Task.FromResult(MoveOffered); }
 
         public DriveMappingObservation MapInstall(E2EDriveDirective directive)
         {
@@ -264,6 +268,62 @@ public sealed class E2EDriveLoopTests
         Assert.Equal(1, view.Acknowledgements);
     }
 
+    private static string ManageMoveDirective =>
+        "{\"schemaVersion\":1,\"runId\":\"" + Run + "\",\"directiveId\":\"" + new string('b', 32) + "\",\"action\":\"manage-move\"}";
+
+    [Fact]
+    public void TheMoveDirectiveClicksOnTheManageScreenUntilItIsMarked()
+    {
+        var session = new E2EDriveSession();
+        var move = E2EDriveDirective.Parse(ManageMoveDirective);
+        var manage = new DriveObservation(DriveScreen.Control, null, "", "", null, "");
+        Assert.Equal(DriveCommand.None, session.Next(move, manage with { Screen = DriveScreen.Launchpad }));
+        Assert.Equal(DriveCommand.ClickManageMove, session.Next(move, manage));
+        session.MarkManageMoveRequested();
+        Assert.Equal(DriveCommand.None, session.Next(move, manage));
+    }
+
+    [Fact]
+    public async Task TheLoopPressesMoveOnceAndReportsNothing()
+    {
+        var channel = new FakeChannel { Directive = ManageMoveDirective };
+        var view = new FakeView { Screen = DriveScreen.Control, MoveOffered = true };
+        var loop = new E2EDriveLoop(channel, view);
+        await loop.TickAsync();
+        await loop.TickAsync();
+        Assert.Equal(1, view.MoveClicks);
+        Assert.True(loop.Session.ManageMoveRequested);
+        Assert.Empty(channel.Reports);
+    }
+
+    [Fact]
+    public async Task TheLoopAsksAgainWhileMoveIsNotOfferedThenStops()
+    {
+        var channel = new FakeChannel { Directive = ManageMoveDirective };
+        var view = new FakeView { Screen = DriveScreen.Control };
+        var loop = new E2EDriveLoop(channel, view);
+        for (int i = 0; i < E2EDriveLoop.MaxMoveAttempts + 3; i++) await loop.TickAsync();
+        Assert.Equal(E2EDriveLoop.MaxMoveAttempts, view.MoveClicks);
+        Assert.NotNull(loop.Session.ManageMoveFailure);
+        view.MoveOffered = true;
+        await loop.TickAsync();
+        Assert.Equal(E2EDriveLoop.MaxMoveAttempts, view.MoveClicks);
+    }
+
+    [Fact]
+    public async Task TheLoopPressesMoveOnTheTickAfterTheInstallationIsRead()
+    {
+        var channel = new FakeChannel { Directive = ManageMoveDirective };
+        var view = new FakeView { Screen = DriveScreen.Control };
+        var loop = new E2EDriveLoop(channel, view);
+        await loop.TickAsync();
+        view.MoveOffered = true;
+        await loop.TickAsync();
+        await loop.TickAsync();
+        Assert.Equal(2, view.MoveClicks);
+        Assert.True(loop.Session.ManageMoveRequested);
+    }
+
     [Fact]
     public void WithoutTheGuideTheRestartNeedsNoAcknowledgement()
     {
@@ -374,6 +434,7 @@ public sealed class E2EDriveLoopTests
         public DriveMappingObservation MapInstall(E2EDriveDirective directive) => throw new InvalidOperationException("view went away");
         public Task<bool> ClickInstallAsync() { Clicks++; return Task.FromResult(true); }
         public void AcknowledgeMok() { }
+        public Task<bool> ClickManageMoveAsync() => Task.FromResult(false);
         public Task RebootAsync() => Task.CompletedTask;
     }
 
