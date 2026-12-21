@@ -259,13 +259,35 @@ public enum LaunchLink {
         return try bootablesListing(value)
     }
 
-    /// A Bootables listing `OWNER/ID`, each part `[a-z0-9][a-z0-9._-]*`.
+    /// A Bootables listing `OWNER/ID`: a GitHub owner
+    /// (`[A-Za-z0-9][A-Za-z0-9-]{0,38}`, no `--`) and a listing id
+    /// (`[a-z0-9][a-z0-9-]{1,62}`). The same rule as the Linux and Windows apps.
     public static func bootablesListing(_ value: String) throws -> String {
         let parts = value.split(separator: "/", omittingEmptySubsequences: false)
-        guard value.count <= 200, parts.count == 2, isName(parts[0]), isName(parts[1]) else {
+        guard parts.count == 2, isListingOwner(parts[0]), isListingID(parts[1]) else {
             throw Failure.invalidBootables
         }
         return value
+    }
+
+    private static func isListingOwner(_ part: Substring) -> Bool {
+        let scalars = part.unicodeScalars
+        guard (1...39).contains(scalars.count), let first = scalars.first,
+              isAlnum(first), !part.contains("--")
+        else { return false }
+        return scalars.allSatisfy { isAlnum($0) || $0 == "-" }
+    }
+
+    private static func isListingID(_ part: Substring) -> Bool {
+        let scalars = part.unicodeScalars
+        guard (2...63).contains(scalars.count), let first = scalars.first, isLowerAlnum(first) else {
+            return false
+        }
+        return scalars.allSatisfy { isLowerAlnum($0) || $0 == "-" }
+    }
+
+    private static func isAlnum(_ scalar: Unicode.Scalar) -> Bool {
+        isLowerAlnum(scalar) || (0x41...0x5A).contains(scalar.value) // A-Z
     }
 
     /// The `--target` value, checked for the shape of a catalog target id:
